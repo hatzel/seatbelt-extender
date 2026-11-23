@@ -1,0 +1,49 @@
+import { assertRequestPath } from "./paths.js"
+
+export interface PluginOptions {
+  readonly binary: string
+  readonly stateDir: string
+  readonly probeTimeoutMs: number
+  readonly requestTtlMs: number
+}
+
+const allowed = new Set(["binary", "stateDir", "probeTimeoutMs", "requestTtlMs"])
+
+function boundedInteger(value: unknown, name: string, minimum: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
+    throw new Error(
+      `seatbelt-extender: option ${name} must be an integer between ${minimum} and ${maximum}`,
+    )
+  }
+  return value as number
+}
+
+export function parseOptions(value: unknown): PluginOptions {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("seatbelt-extender: plugin options must be an object")
+  }
+
+  const input = value as Record<string, unknown>
+  const unknown = Object.keys(input).filter((key) => !allowed.has(key))
+  if (unknown.length > 0) {
+    throw new Error(`seatbelt-extender: unknown plugin option(s): ${unknown.sort().join(", ")}`)
+  }
+  if (typeof input.binary !== "string") {
+    throw new Error("seatbelt-extender: option binary is required and must be an absolute path")
+  }
+  if (typeof input.stateDir !== "string") {
+    throw new Error("seatbelt-extender: option stateDir is required and must be an absolute path")
+  }
+
+  return {
+    binary: assertRequestPath(input.binary, "option binary"),
+    stateDir: assertRequestPath(input.stateDir, "option stateDir"),
+    probeTimeoutMs: boundedInteger(input.probeTimeoutMs ?? 10_000, "probeTimeoutMs", 1, 60_000),
+    requestTtlMs: boundedInteger(
+      input.requestTtlMs ?? 3_600_000,
+      "requestTtlMs",
+      1_000,
+      86_400_000,
+    ),
+  }
+}

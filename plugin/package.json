@@ -1,0 +1,32 @@
+{
+  "name": "opencode-seatbelt-extender-spike",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode V2 shell-containment spike for the sbx Seatbelt helper",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node scripts/link-build.mjs && node --test ../target/plugin-build/test/*.test.js",
+    "check": "npm run typecheck && npm test",
+    "smoke:opencode": "node scripts/opencode-smoke.mjs",
+    "smoke:opencode:native": "node scripts/opencode-smoke.mjs --native"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "plugins": [
+    {
+      "package": "/absolute/path/to/seatbelt-extender/plugin",
+      "options": {
+        "binary": "/absolute/trusted/path/outside/the/project/sbx",
+        "stateDir": "/absolute/private/state/outside/the/project",
+        "probeTimeoutMs": 10000,
+        "requestTtlMs": 3600000
+      }
+    }
+  ]
+}

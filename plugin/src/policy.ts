@@ -1,0 +1,110 @@
+import { createHash } from "node:crypto"
+import path from "node:path"
+import { isWithin } from "./paths.js"
+import type { ProjectRoots } from "./paths.js"
+
+export type PathRule = string | { readonly path: string; readonly match: "literal" | "subpath" }
+export type Grant = { readonly path: string; readonly mode: "read" | "read-write" }
+
+export interface SbxRequest {
+  readonly version: 1
+  readonly project_root: string
+  readonly workdir: string
+  readonly home: string
+  readonly temp_dir: string
+  readonly extra_read: readonly PathRule[]
+  readonly extra_write: readonly PathRule[]
+  readonly deny_read: readonly PathRule[]
+  readonly grants: readonly Grant[]
+  readonly network: "deny" | "allow"
+}
+
+export interface ProjectPolicy {
+  readonly roots: ProjectRoots
+  readonly home: string
+  readonly tempDir: string
+  readonly extraRead: readonly PathRule[]
+  readonly extraWrite: readonly PathRule[]
+  readonly denyRead: readonly PathRule[]
+  readonly grants: readonly Grant[]
+  readonly network: "deny"
+  /** Excludes only per-command workdir. Any static policy/grant change changes this. */
+  readonly fingerprint: string
+}
+
+function child(root: string, name: string): string {
+  return path.posix.join(root, name)
+}
+
+export function buildProjectPolicy(roots: ProjectRoots): ProjectPolicy {
+  const rootsToProtect = roots.projectRoot === roots.worktreeRoot ? [roots.projectRoot] : [roots.projectRoot, roots.worktreeRoot]
+  const extra = roots.projectRoot === roots.worktreeRoot ? [] : [roots.worktreeRoot]
+  const home = child(roots.worktreeRoot, ".sandbox-home")
+  const tempDir = child(roots.worktreeRoot, ".sandbox-tmp")
+  const denyRead: PathRule[] = rootsToProtect.flatMap((root) => [
+    { path: child(root, ".env"), match: "literal" as const },
+    child(root, ".ssh"),
+    child(root, ".aws"),
+    child(root, ".gnupg"),
+  ])
+  const grants: Grant[] = []
+  const network = "deny" as const
+  const fingerprint = createHash("sha256")
+    .update(
+      JSON.stringify({
+        schema: "sbx-request-v1",
+        project_root: roots.projectRoot,
+        worktree_root: roots.worktreeRoot,
+        home,
+        temp_dir: tempDir,
+        extra_read: extra,
+        extra_write: extra,
+        deny_read: denyRead,
+        grants,
+        network,
+      }),
+    )
+    .digest("hex")
+
+  return {
+    roots,
+    home,
+    tempDir,
+    extraRead: [...extra],
+    extraWrite: [...extra],
+    denyRead,
+    grants,
+    network,
+    fingerprint,
+  }
+}
+
+export function stateNamespace(policy: ProjectPolicy): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        project_root: policy.roots.projectRoot,
+        worktree_root: policy.roots.worktreeRoot,
+        policy: policy.fingerprint,
+      }),
+    )
+    .digest("hex")
+}
+
+export function requestForDirectory(policy: ProjectPolicy, workdir: string): SbxRequest {
+  if (!isWithin(policy.roots.projectRoot, workdir) && !isWithin(policy.roots.worktreeRoot, workdir)) {
+    throw new Error(`seatbelt-extender: refusing request for out-of-project cwd ${workdir}`)
+  }
+  return {
+    version: 1,
+    project_root: policy.roots.projectRoot,
+    workdir,
+    home: policy.home,
+    temp_dir: policy.tempDir,
+    extra_read: [...policy.extraRead],
+    extra_write: [...policy.extraWrite],
+    deny_read: [...policy.denyRead],
+    grants: [...policy.grants],
+    network: policy.network,
+  }
+}

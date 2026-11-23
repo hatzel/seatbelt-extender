@@ -1,0 +1,23 @@
+[package]
+name = "seatbelt-extender"
+version = "0.1.0"
+edition = "2021"
+description = "Deny-by-default macOS Seatbelt exec helper and native OpenCode shell shim"
+license = "MIT"
+publish = false
+
+[lib]
+name = "seatbelt_extender"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sbx"
+path = "src/main.rs"
+
+[features]
+# Opt-in only for the documented failure-injection integration tests. Normal
+# debug/release builds do not read either legacy override variable.
+test-overrides = []
+
+# No external dependencies by design (see README).
+[dependencies]
