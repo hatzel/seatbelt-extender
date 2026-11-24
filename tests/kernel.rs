@@ -881,6 +881,27 @@ fn baseline_system_utilities() {
     } else {
         eprintln!("note: python3 not present on this host; optional check skipped");
     }
+
+    // uv is commonly installed as a Homebrew symlink on Apple Silicon. Both
+    // the link and its resolved Cellar target are under /opt/homebrew.
+    let uv = Path::new("/opt/homebrew/bin/uv");
+    if uv.exists() {
+        let out = run_sbx(&req, &[uv.to_str().unwrap(), "--version"]);
+        assert_eq!(
+            code(&out),
+            0,
+            "Homebrew uv exists but failed under the baseline: exit {}\nstderr: {}",
+            code(&out),
+            stderr_s(&out)
+        );
+        assert!(
+            stdout_s(&out).starts_with("uv "),
+            "unexpected uv output: {}",
+            stdout_s(&out)
+        );
+    } else {
+        eprintln!("note: Homebrew uv not present on this host; optional check skipped");
+    }
 }
 
 /// 12. Malformed JSON, invalid policy, and sandbox-init failures fail closed

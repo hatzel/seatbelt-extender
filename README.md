@@ -31,7 +31,7 @@ export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
 export CARGO_HOME="$PWD/target/cargo-home"   # keep cargo state workspace-local
 
 cargo build
-cargo test                                    # 25 unit + 20 real-kernel tests
+cargo test                                    # 26 unit + 20 real-kernel tests
 cargo test --features test-overrides          # full failure-injection suite
 cargo build --release
 cargo test --release --test kernel production_binary_ignores_legacy_environment_overrides
@@ -182,7 +182,7 @@ host, the last matching rule wins** (even across different specificities):
 1. `(deny default)`.
 2. System/runtime baseline: `file-read*` on `literal "/"` (required — dyld
    aborts with SIGABRT otherwise), `/usr /System /bin /sbin /etc /private/etc
-   /Library /dev /var /private/var/select /usr/libexec
+   /Library /opt/homebrew /dev /var /private/var/select /usr/libexec
    /private/var/db/timezone`; `process-exec*` on those plus the project and
    CLT; `process-fork`, `mach-lookup`, `sysctl-read`, `system-socket`,
    `ipc-posix-shm/-sem`, `process-info*`; `file-write*` on `/dev/null`,

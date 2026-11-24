@@ -27,6 +27,10 @@ const SYSTEM_READ_SUBPATHS: &[&str] = &[
     "/etc",
     "/private/etc",
     "/Library",
+    // Apple Silicon Homebrew lives outside /usr. Include both the /bin
+    // symlinks and their resolved Cellar/opt targets. Intel's /usr/local
+    // prefix is already covered by /usr above.
+    "/opt/homebrew",
     "/dev",
     // NOTE: /var is a symlink to /private/var. Seatbelt checks BOTH the
     // provided and the resolved path on this host, so allowing "/var" does
@@ -44,6 +48,7 @@ const SYSTEM_EXEC_SUBPATHS: &[&str] = &[
     "/bin",
     "/sbin",
     "/System",
+    "/opt/homebrew",
     "/private/var/select",
     // Command-line toolchain shims (git, python3, ...) live here.
     "/Library/Developer/CommandLineTools",
@@ -456,6 +461,24 @@ mod tests {
         // deny section only present when deny_read rules exist; with none,
         // verify baseline still precedes everything user-specific
         assert!(broad > text.find("(deny default)").unwrap());
+    }
+
+    #[test]
+    fn apple_silicon_homebrew_is_read_only_runtime_baseline() {
+        let text = compose_opts(&req(MINIMAL), true);
+        let read = text
+            .lines()
+            .find(|line| line.starts_with("(allow file-read* (literal \"/\")"))
+            .unwrap();
+        let exec = text
+            .lines()
+            .find(|line| line.starts_with("(allow process-exec*"))
+            .unwrap();
+        assert!(read.contains("(subpath \"/opt/homebrew\")"));
+        assert!(exec.contains("(subpath \"/opt/homebrew\")"));
+        assert!(!text.lines().any(|line| {
+            line.contains("file-write*") && line.contains("(subpath \"/opt/homebrew\")")
+        }));
     }
 
     #[test]
