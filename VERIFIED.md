@@ -41,12 +41,12 @@ forced-failure behavior. A direct `strings ./target/release/sbx | grep -E
 
 ## Joined OpenCode V2 verification (installed OpenCode 2.3.0)
 
-The parent session additionally ran the plugin and both isolated OpenCode smokes:
+The parent session additionally ran the plugin and all isolated OpenCode smokes:
 
 ```
 npm --prefix plugin run check
   strict TypeScript typecheck passed
-  22 plugin tests passed, 0 failed
+  25 plugin tests passed, 0 failed
 
 npm --prefix plugin run smoke:opencode
   private V2 server + fake helper: passed
@@ -60,12 +60,26 @@ npm --prefix plugin run smoke:opencode:native
   direct outside-project write denied
   descendant shell outside-project write denied
   no SBX_* controls in child
+
+npm --prefix plugin run smoke:opencode:managed
+  mandatory configured sbx shell + realShell=/bin/sh: passed
+  native real-Shell command forwarding and all native confinement checks passed
+  unarmed sbx -c rejected; no canary executed
+  untrusted .opencode/plugins setup canary did not execute
+  global fixture allows project reads/edits and shell commands
+  loaded config confirms sensitive/external reads ask; .env.example allowed
+  global fixture denies plugins/MCP/skills by default with exact exceptions
 ```
 
-Both OpenCode smokes used private loopback servers, isolated HOME/XDG/request
-state under `target/`, no model provider, no credentials, and no global OpenCode
-configuration. The native run's result was
+All OpenCode smokes used private loopback servers, isolated HOME/XDG/request
+state under `target/`, no model provider, no credentials, and no changes to the
+host OpenCode configuration or background service. The native run's result was
 `target/opencode-v2-native-smoke-1794698544926-617b7ef2-0cf4-40bd-b0f1-f5baa22cb1c9/result.json`.
+The managed run's result was
+`target/opencode-v2-native-mandatory-smoke-1795451355314-365f6dda-c70b-44fd-8658-4a0a4509063f/result.json`.
+The managed fixture deliberately does not write system/MDM configuration or test
+configuration precedence; it proves the native mandatory-launch mechanics and
+global policy behavior. Production still requires actual system/managed config.
 The native smoke also creates its disposable inherited HOME before probing: a
 nonexistent HOME correctly makes the probe fail closed with ENOENT rather than
 mistaking it for a Seatbelt denial.

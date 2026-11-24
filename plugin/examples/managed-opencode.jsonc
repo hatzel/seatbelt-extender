@@ -1,0 +1,62 @@
+// EXAMPLE ONLY — merge these settings into trusted managed OpenCode configuration.
+// macOS system config: /Library/Application Support/opencode/opencode.jsonc
+// Do not place this in a repository or edit it through an agent-writable tool.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Configuration cannot bypass Seatbelt by selecting a different shell.
+  // The plugin supplies the per-spawn request and uses realShell underneath it.
+  "shell": "/absolute/trusted/path/outside/the/project/sbx",
+
+  "plugins": [
+    {
+      "package": "/absolute/path/to/seatbelt-extender/plugin",
+      "options": {
+        "binary": "/absolute/trusted/path/outside/the/project/sbx",
+        "stateDir": "/absolute/private/state/outside/the/project",
+        "realShell": "/bin/sh",
+        "probeTimeoutMs": 10000,
+        "requestTtlMs": 3600000
+      }
+    }
+  ],
+
+  // Normal project-relative reads and edits do not need prompting.
+  // Canonical absolute paths stay on ask. Shell commands are allowed, with
+  // Seatbelt enforcing their OS resources. Later matching rules take precedence.
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "ask" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "/**", "effect": "ask" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "/**", "effect": "ask" },
+
+    // Sensitive paths require a native OpenCode approval decision.
+    // Shell reads of these paths currently remain denied by Seatbelt; these
+    // rules do not themselves translate into per-spawn filesystem grants.
+    { "action": "read", "resource": "*.env", "effect": "ask" },
+    { "action": "read", "resource": "*.env.*", "effect": "ask" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "*.ssh/*", "effect": "ask" },
+    { "action": "read", "resource": "*.aws/*", "effect": "ask" },
+    { "action": "read", "resource": "*.gnupg/*", "effect": "ask" },
+
+    { "action": "shell", "resource": "*", "effect": "allow" }
+  ],
+
+  // These are hard controls, not prompts. Broader configuration wins over projects.
+  "policies": [
+    { "action": "plugin.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "skill.use", "resource": "*", "effect": "deny" },
+
+    // Keep OpenCode's policy delivery and Console connection available if used.
+    { "action": "plugin.use", "resource": "opencode.config.policy", "effect": "allow" },
+    { "action": "plugin.use", "resource": "opencode.provider.opencode", "effect": "allow" },
+
+    // Exact immutable path of the trusted Seatbelt plugin.
+    { "action": "plugin.use", "resource": "/absolute/path/to/seatbelt-extender/plugin", "effect": "allow" }
+
+    // Add other narrowly reviewed exceptions here only when required.
+  ]
+}

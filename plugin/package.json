@@ -17,7 +17,8 @@
     "test": "npm run build && node scripts/link-build.mjs && node --test ../target/plugin-build/test/*.test.js",
     "check": "npm run typecheck && npm test",
     "smoke:opencode": "node scripts/opencode-smoke.mjs",
-    "smoke:opencode:native": "node scripts/opencode-smoke.mjs --native"
+    "smoke:opencode:native": "node scripts/opencode-smoke.mjs --native",
+    "smoke:opencode:managed": "node scripts/opencode-smoke.mjs --native --mandatory"
   },
   "dependencies": {
     "@opencode/plugin": "2.3.0"

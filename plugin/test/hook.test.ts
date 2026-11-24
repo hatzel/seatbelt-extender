@@ -62,6 +62,49 @@ test("real setup transforms only executable/control env; fake shim preserves com
   await hooks.dispose()
 })
 
+test("mandatory managed shell uses the configured real shell and still fails closed if replaced", async (t) => {
+  const fake = await fixture(t, "mandated-shell")
+  const hooks = await harness(fake, { realShell: "/bin/sh" })
+  const command = "printf mandatory-managed-ok"
+  const event = hooks.event(command, fake.project, fake.binary)
+  await hooks.invoke(event)
+  assert.equal(event.shell, fake.binary)
+  assert.equal(event.env.SBX_REAL_SHELL, "/bin/sh")
+
+  const confined = spawnSync(event.shell, ["-c", event.command], {
+    cwd: event.cwd,
+    env: event.env,
+    encoding: "utf8",
+    timeout: event.timeout,
+  })
+  assert.equal(confined.status, 0, confined.stderr)
+  assert.equal(confined.stdout, "mandatory-managed-ok")
+  const execution = (await fakeLog(fake)).find((entry) => entry.kind === "exec")
+  assert.equal(execution?.realShell, "/bin/sh")
+  await hooks.dispose()
+})
+
+test("mandatory managed shell rejects replacement before arming or executing", async (t) => {
+  const fake = await fixture(t, "mandatory-replaced")
+  const hooks = await harness(fake, { realShell: "/bin/sh" })
+  const event = hooks.event("printf must-not-run")
+  await assert.rejects(hooks.invoke(event), /mandatory managed sbx shell was replaced/)
+  assert.equal(event.shell, "/bin/sh")
+  assert.equal(event.env.SBX_REQUEST, "must-be-replaced")
+  assert.equal(event.env.SBX_REAL_SHELL, "must-be-replaced")
+  assert.deepEqual(await fakeLog(fake), [])
+  await hooks.dispose()
+})
+
+test("configured real shell cannot be the native helper itself", async (t) => {
+  const fake = await fixture(t, "mandatory-recursion")
+  const hooks = await harness(fake, { realShell: fake.binary })
+  const event = hooks.event("printf must-not-run", fake.project, fake.binary)
+  await assert.rejects(hooks.invoke(event), /configured real shell must not be the sbx helper/)
+  assert.deepEqual(await fakeLog(fake), [])
+  await hooks.dispose()
+})
+
 test("arbitrary original argv forwards verbatim and all SBX controls are absent in the child", async (t) => {
   const fake = await fixture(t, "argv")
   const realShell = path.join(fake.root, "recording-shell.mjs")

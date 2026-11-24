@@ -22,6 +22,9 @@ const SYSTEM_READ_SUBPATHS: &[&str] = &[
     "/System",
     "/bin",
     "/sbin",
+    // /etc is a symlink to /private/etc. Seatbelt checks both spellings;
+    // ordinary files such as hosts and gitconfig must be reachable via /etc.
+    "/etc",
     "/private/etc",
     "/Library",
     "/dev",

@@ -49,6 +49,42 @@ OpenCode discovers these relationships. The plugin uses `ctx.location.directory`
 and `ctx.location.project.canonical`, resolves symlinks, and canonicalizes every
 event cwd. It does not invent a session ID: the V2 shell event has none.
 
+## Mandatory managed-shell mode
+
+Set the optional `realShell` when trusted OpenCode configuration already selects
+`sbx` as its shell. In this mode the plugin requires incoming shell events to
+select the native helper and execs `realShell` underneath it instead:
+
+```jsonc
+{
+  "shell": "/absolute/trusted/path/outside/the/project/sbx",
+  "plugins": [{
+    "package": "/absolute/path/to/seatbelt-extender/plugin",
+    "options": {
+      "binary": "/absolute/trusted/path/outside/the/project/sbx",
+      "stateDir": "/absolute/private/state/outside/the/project",
+      "realShell": "/bin/sh"
+    }
+  }]
+}
+```
+
+If managed shell configuration is replaced before the hook, creation fails
+closed instead of silently wrapping an unexpected shell. `realShell` must be an
+executable regular file outside the helper recursion path; it must not itself
+be `sbx`. If the plugin is absent, native `sbx` receives no request and refuses
+to run the real shell. With no `realShell` option, previous plugin-selected
+shell behavior is preserved.
+
+`examples/managed-opencode.jsonc` extends this mode with the intended production
+starting point: normal project-relative reads/edits and shell commands are allowed;
+outside and sensitive-file reads ask, `.env.example` remains allowed; deny-by-default
+plugin/MCP/skill policies use exact trusted plugin exceptions.
+Merge that example only into **trusted managed configuration** such as macOS
+`/Library/Application Support/opencode/opencode.jsonc`; it is not a project
+config template. The example and this package's tests never modify the actual
+OpenCode installation, global configuration, or background service.
+
 ## What each shell event does
 
 1. The real exported `setup` registers the hook immediately. Later option,
@@ -72,7 +108,7 @@ event cwd. It does not invent a session ID: the V2 shell event has none.
 
    ```ts
    event.env.SBX_REQUEST = perCommandRequestPath
-   event.env.SBX_REAL_SHELL = originalEventShell
+   event.env.SBX_REAL_SHELL = originalEventShell // or options.realShell in mandatory mode
    event.shell = absoluteCanonicalSbxBinary
    // event.command, event.cwd, event.timeout, and other env entries are untouched.
    ```
@@ -129,6 +165,7 @@ npm test                           # builds to ../target/plugin-build, runs node
 npm run smoke:opencode             # isolated installed-V2 smoke with fake helper
 cargo build --release --manifest-path ../Cargo.toml
 npm run smoke:opencode:native      # installed V2 + real Seatbelt end to end
+npm run smoke:opencode:managed     # mandatory shell + managed-policy fixture
 ```
 
 Generated JS, npm cache, disposable requests, logs, probe scratch files, and
@@ -149,6 +186,19 @@ root.
   then proves that a fake `.env` read, an outside-project write, and a descendant
   shell's outside-project write are all denied. Its disposable inherited HOME and
   probe scratch path also live under `target/`.
+- `smoke:opencode:managed` adds the `realShell` mandatory-wrapper path, a global
+  fixture allowing normal project reads/edits and shell calls while external
+  and sensitive-file reads ask, and a deny-all extension allowlist. OpenCode's
+  config response is checked for the sensitive `ask` rules. The smoke plants an
+  untrusted project plugin whose setup must never execute, verifies unarmed
+  native shell rejection, and repeats the real confinement checks.
+
+The managed smoke deliberately uses only isolated fixture configuration under
+`target/`: it never tests against or changes the real managed configuration or
+shared service. Its project-level shell fixture proves the mandatory native
+launch mechanics; OpenCode's documented system/MDM precedence must provide the
+configuration authority in a production installation and is not assumed tested
+by this fixture.
 
 Other OpenCode callers may pass other shell flags; native integration tests cover
 verbatim forwarding independently in the Rust suite. The fake-helper OpenCode

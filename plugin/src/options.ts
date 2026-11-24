@@ -5,9 +5,10 @@ export interface PluginOptions {
   readonly stateDir: string
   readonly probeTimeoutMs: number
   readonly requestTtlMs: number
+  readonly realShell?: string
 }
 
-const allowed = new Set(["binary", "stateDir", "probeTimeoutMs", "requestTtlMs"])
+const allowed = new Set(["binary", "stateDir", "probeTimeoutMs", "requestTtlMs", "realShell"])
 
 function boundedInteger(value: unknown, name: string, minimum: number, maximum: number): number {
   if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
@@ -35,6 +36,10 @@ export function parseOptions(value: unknown): PluginOptions {
     throw new Error("seatbelt-extender: option stateDir is required and must be an absolute path")
   }
 
+  if (input.realShell !== undefined && typeof input.realShell !== "string") {
+    throw new Error("seatbelt-extender: option realShell must be an absolute path string")
+  }
+  const realShell = input.realShell === undefined ? undefined : assertRequestPath(input.realShell, "option realShell")
   return {
     binary: assertRequestPath(input.binary, "option binary"),
     stateDir: assertRequestPath(input.stateDir, "option stateDir"),
@@ -45,5 +50,6 @@ export function parseOptions(value: unknown): PluginOptions {
       1_000,
       86_400_000,
     ),
+    ...(realShell === undefined ? {} : { realShell }),
   }
 }

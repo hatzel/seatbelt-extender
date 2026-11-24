@@ -27,6 +27,7 @@ export class ShellContainment {
   private readonly helper: NativeHelper
   private readonly requests: RequestStore
   private readonly options: PluginOptions
+  private readonly mandatoryRealShell: string | undefined
   private readonly probes = new Map<string, Promise<void>>()
 
   private constructor(
@@ -34,11 +35,13 @@ export class ShellContainment {
     helper: NativeHelper,
     requests: RequestStore,
     options: PluginOptions,
+    mandatoryRealShell?: string,
   ) {
     this.policy = policy
     this.helper = helper
     this.requests = requests
     this.options = options
+    this.mandatoryRealShell = mandatoryRealShell
   }
 
   static async create(location: PluginLocation, rawOptions: unknown): Promise<ShellContainment> {
@@ -47,9 +50,14 @@ export class ShellContainment {
     const policy = buildProjectPolicy(roots)
     const helper = await NativeHelper.create(options.binary, options.probeTimeoutMs)
     assertOutsideRoots(helper.binary, roots, "sbx binary")
+    const mandatoryRealShell =
+      options.realShell === undefined ? undefined : await canonicalExecutable(options.realShell, "configured real shell")
+    if (mandatoryRealShell === helper.binary) {
+      throw new Error("seatbelt-extender: configured real shell must not be the sbx helper")
+    }
     const requests = await RequestStore.open(options.stateDir, stateNamespace(policy), options.requestTtlMs)
     assertOutsideRoots(requests.directory, roots, "request state")
-    return new ShellContainment(policy, helper, requests, options)
+    return new ShellContainment(policy, helper, requests, options, mandatoryRealShell)
   }
 
   async beforeShell(event: ShellCreateBefore): Promise<void> {
@@ -59,7 +67,14 @@ export class ShellContainment {
       commandCwd(event.cwd, this.policy.roots),
       canonicalExecutable(originalShell, "original shell"),
     ])
-    if (canonicalOriginalShell === this.helper.binary) {
+    const originalIsHelper = canonicalOriginalShell === this.helper.binary
+    let realShell = originalShell
+    if (this.mandatoryRealShell !== undefined) {
+      if (!originalIsHelper) {
+        throw new Error("seatbelt-extender: mandatory managed sbx shell was replaced before the plugin hook")
+      }
+      realShell = this.mandatoryRealShell
+    } else if (originalIsHelper) {
       throw new Error("seatbelt-extender: refusing to wrap the sbx helper as its own real shell")
     }
 
@@ -72,7 +87,7 @@ export class ShellContainment {
 
       // Commit only after every fallible step. OpenCode must treat a hook throw as blocking creation.
       event.env.SBX_REQUEST = pending.path
-      event.env.SBX_REAL_SHELL = originalShell
+      event.env.SBX_REAL_SHELL = realShell
       event.shell = this.helper.binary
     } finally {
       pending.release()

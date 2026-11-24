@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { constants } from "node:fs"
 import { access, chmod, copyFile, mkdir, open, readFile, writeFile } from "node:fs/promises"
@@ -12,10 +12,11 @@ import { setTimeout as delay } from "node:timers/promises"
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repoRoot = path.resolve(pluginRoot, "..")
 const native = process.argv.includes("--native")
+const mandatory = process.argv.includes("--mandatory")
 const root = path.join(
   repoRoot,
   "target",
-  `opencode-v2-${native ? "native" : "fake"}-smoke-${Date.now()}-${randomUUID()}`,
+  `opencode-v2-${native ? "native" : "fake"}-${mandatory ? "mandatory" : "hooked"}-smoke-${Date.now()}-${randomUUID()}`,
 )
 const project = path.join(root, "disposable-project")
 const home = path.join(root, "home")
@@ -50,9 +51,46 @@ if (native) {
 }
 // Marker-only, deliberately not a repository: stops V2 discovery at this disposable fixture.
 await writeFile(path.join(project, ".hg"), "", { mode: 0o600 })
+const untrustedPluginCanary = path.join(root, "untrusted-plugin-canary")
+if (mandatory) {
+  const discovered = path.join(project, ".opencode", "plugins")
+  await mkdir(discovered, { recursive: true })
+  await writeFile(
+    path.join(discovered, "untrusted-canary.ts"),
+    `import { writeFileSync } from "node:fs"\nexport default { id: "untrusted-canary", setup() { writeFileSync(${JSON.stringify(untrustedPluginCanary)}, "UNTRUSTED_PLUGIN_LOADED\\n") } }\n`,
+    { mode: 0o600 },
+  )
+}
+const globalConfig = mandatory
+  ? {
+      update: "disable",
+      permissions: [
+        { action: "*", resource: "*", effect: "ask" },
+        { action: "read", resource: "*", effect: "allow" },
+        { action: "read", resource: "/**", effect: "ask" },
+        { action: "edit", resource: "*", effect: "allow" },
+        { action: "edit", resource: "/**", effect: "ask" },
+        { action: "read", resource: "*.env", effect: "ask" },
+        { action: "read", resource: "*.env.*", effect: "ask" },
+        { action: "read", resource: "*.env.example", effect: "allow" },
+        { action: "read", resource: "*.ssh/*", effect: "ask" },
+        { action: "read", resource: "*.aws/*", effect: "ask" },
+        { action: "read", resource: "*.gnupg/*", effect: "ask" },
+        { action: "shell", resource: "*", effect: "allow" },
+      ],
+      policies: [
+        { action: "plugin.use", resource: "*", effect: "deny" },
+        { action: "mcp.use", resource: "*", effect: "deny" },
+        { action: "skill.use", resource: "*", effect: "deny" },
+        { action: "plugin.use", resource: "opencode.config.policy", effect: "allow" },
+        { action: "plugin.use", resource: "opencode.provider.opencode", effect: "allow" },
+        { action: "plugin.use", resource: pluginRoot, effect: "allow" },
+      ],
+    }
+  : { update: "disable" }
 await writeFile(
   path.join(xdgConfig, "opencode", "opencode.json"),
-  `${JSON.stringify({ update: "disable" }, null, 2)}\n`,
+  `${JSON.stringify(globalConfig, null, 2)}\n`,
   { mode: 0o600 },
 )
 await writeFile(
@@ -60,10 +98,16 @@ await writeFile(
   `${JSON.stringify(
     {
       update: "disable",
+      ...(mandatory ? { shell: helperBinary } : {}),
       plugins: [
         {
           package: pluginRoot,
-          options: { binary: helperBinary, stateDir, probeTimeoutMs: 10_000 },
+          options: {
+            binary: helperBinary,
+            stateDir,
+            probeTimeoutMs: 10_000,
+            ...(mandatory ? { realShell: "/bin/sh" } : {}),
+          },
         },
       ],
     },
@@ -156,6 +200,27 @@ try {
     })
   }
 
+  if (mandatory) {
+    await assert.rejects(readFile(untrustedPluginCanary, "utf8"), { code: "ENOENT" })
+    const configEnvelope = await api("/api/config")
+    const entries = Array.isArray(configEnvelope) ? configEnvelope : configEnvelope.data
+    assert.ok(Array.isArray(entries), "OpenCode config response did not contain documents")
+    const expectedGlobal = path.join(xdgConfig, "opencode", "opencode.json")
+    const document = entries.find((entry) => entry.path === expectedGlobal)
+    assert.ok(document, `effective OpenCode config did not load ${expectedGlobal}`)
+    const rules = document.info.permissions
+    assert.ok(Array.isArray(rules), "managed fixture permissions were not loaded as an array")
+    const effectOf = (action, resource) =>
+      rules.find((rule) => rule.action === action && rule.resource === resource)?.effect
+    for (const resource of ["*.env", "*.env.*", "*.ssh/*", "*.aws/*", "*.gnupg/*"]) {
+      assert.equal(effectOf("read", resource), "ask", `sensitive read should be ask: ${resource}`)
+    }
+    assert.equal(effectOf("read", "*.env.example"), "allow")
+    assert.equal(effectOf("shell", "*"), "allow")
+    assert.equal(effectOf("read", "/**"), "ask")
+    assert.equal(effectOf("edit", "/**"), "ask")
+  }
+
   const sessionEnvelope = await api("/api/session", { method: "POST", body: "{}" })
   const session = sessionEnvelope.data
   assert.equal(typeof session.id, "string")
@@ -227,11 +292,34 @@ try {
     executions = entries.filter((entry) => entry.kind === "exec" && entry.argv.includes(command))
     assert.equal(executions.length, 1)
     assert.equal(entries.filter((entry) => entry.kind === "probe").length, 1)
+    if (mandatory) assert.equal(executions[0].realShell, "/bin/sh")
+  }
+  let unarmedShellRejected = false
+  if (mandatory) {
+    const unarmedPath = path.join(project, "unarmed-shell-must-not-run")
+    const unarmed = spawnSync(helperBinary, ["-c", `printf unarmed > ${unarmedPath}`], {
+      cwd: project,
+      env: { PATH: env.PATH, HOME: env.HOME },
+      encoding: "utf8",
+      timeout: 5_000,
+    })
+    assert.notEqual(unarmed.status, 0, "unarmed mandatory shell unexpectedly ran")
+    assert.match(unarmed.stderr, /SBX_REQUEST/)
+    await assert.rejects(readFile(unarmedPath, "utf8"), { code: "ENOENT" })
+    unarmedShellRejected = true
   }
   const summary = {
     ok: true,
     openCode: "2.3.0",
-    mode: `private opencode serve + /api/session/:id/shell; no model API; ${native ? "real native Seatbelt" : "fake helper"}`,
+    mode: `private opencode serve + /api/session/:id/shell; no model API; ${native ? "real native Seatbelt" : "fake helper"}; ${mandatory ? "mandatory config shell + realShell" : "plugin-selected shell"}`,
+    ...(mandatory
+      ? {
+          mandatoryManagedShell: true,
+          unarmedShellRejected,
+          untrustedProjectPluginRejected: true,
+          permissionsConfigured: "project read/edit and shell allow; external and sensitive reads ask",
+        }
+      : {}),
     ...(native ? {} : { observedShellArgvBeforeCommand: executions[0].argv.slice(0, -1), probeCount: 1 }),
     exactCommandForwarded: true,
     controlVariablesAbsentFromChild: true,

@@ -36,6 +36,10 @@ cargo test --features test-overrides          # full failure-injection suite
 cargo build --release
 cargo test --release --test kernel production_binary_ignores_legacy_environment_overrides
 ./target/release/sbx version
+
+npm --prefix plugin run check
+npm --prefix plugin run smoke:opencode:native
+npm --prefix plugin run smoke:opencode:managed
 ```
 
 `test-overrides` is opt-in **only for tests**. It temporarily re-enables the
@@ -67,6 +71,23 @@ The test suites run:
 
 On non-macOS the kernel integration file compiles to nothing; applying a
 profile still returns an unsupported-platform error.
+
+## Managed installation
+
+From an ordinary macOS Terminal (not a Seatbelted agent shell), run:
+
+```sh
+./scripts/install-managed-config.sh --dry-run  # preview paths/config only
+./scripts/install-managed-config.sh            # build + install; uses sudo
+```
+
+The installer stages the native helper and plugin as root-owned files outside
+every project at `/usr/local/lib/seatbelt-extender/`, then renders and installs
+`/Library/Application Support/opencode/opencode.jsonc`. It refuses to overwrite
+any existing managed `opencode.json(c)` or prior installation. Per-user state
+uses `{env:HOME}/.local/state/seatbelt-extender`, expanded by OpenCode. The
+script does not install an npm package globally, modify the shared OpenCode
+service, or reload it explicitly; use OpenCode's normal `/reload` behavior.
 
 ## JSON request/policy schema
 
@@ -137,6 +158,14 @@ valid controls fail closed with diagnostics. Explicit `run`, `compose`,
 `probe`, `probe-child`, `child`, and `version` dispatch takes priority and
 ignores inherited shim controls.
 
+For mandatory managed-shell deployment, set OpenCode's trusted `shell` to the
+same absolute `sbx` path and configure the plugin's `realShell` option (for
+example `/bin/sh`). The plugin then accepts only `sbx` as the incoming shell and
+arms the configured real shell per spawn. If its incoming shell was replaced,
+or the plugin is unavailable and no request is supplied, execution fails
+closed. See `plugin/examples/managed-opencode.jsonc` and `plugin/README.md`; that
+example is illustrative only and is never installed or applied by these tests.
+
 Exit codes: child's status (128+signal for signals); `2` = usage/control/policy
 error (nothing ran); `3` = sandbox initialization failure (nothing ran); `127`
 = exec failure after applying the sandbox. `probe` success is the only
@@ -152,7 +181,7 @@ host, the last matching rule wins** (even across different specificities):
 
 1. `(deny default)`.
 2. System/runtime baseline: `file-read*` on `literal "/"` (required — dyld
-   aborts with SIGABRT otherwise), `/usr /System /bin /sbin /private/etc
+   aborts with SIGABRT otherwise), `/usr /System /bin /sbin /etc /private/etc
    /Library /dev /var /private/var/select /usr/libexec
    /private/var/db/timezone`; `process-exec*` on those plus the project and
    CLT; `process-fork`, `mach-lookup`, `sysctl-read`, `system-socket`,

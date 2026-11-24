@@ -833,6 +833,11 @@ fn baseline_system_utilities() {
     assert_eq!(code(&out), 0, "stderr:\n{}", stderr_s(&out));
     assert!(stdout_s(&out).contains("hi"));
 
+    // Seatbelt checks both /etc and its resolved /private/etc target. Reading
+    // hosts proves the alias is not accidentally excluded by the baseline.
+    let out = run_sbx(&req, &["/bin/cat", "/etc/hosts"]);
+    assert_eq!(code(&out), 0, "/etc/hosts was not readable: {}", stderr_s(&out));
+
     for util in [
         "/bin/sh",
         "/bin/echo",
