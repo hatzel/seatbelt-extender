@@ -1,6 +1,6 @@
 # Seatbelt Extender: OpenCode Sandboxing — Design Notes
 
-*Working design notes. The Phase 1 native harness and V2 shell-containment spike are implemented; later roadmap items remain open. Last updated: 2026-11-15.*
+*Working design notes. The Phase 1 native harness, V2 shell containment, and worktree-scoped network grants are implemented; later roadmap items remain open. Last updated: 2026-11-24.*
 
 ## 1. Problem
 
@@ -31,9 +31,10 @@ reduce. Rejected for daily use.
   hooks OpenCode V2's shell-creation path and swaps the shell executable for a
   shim that spawns every command under a profile composed for *that session's
   project* plus the current grants table.
-- **Dynamic capability grants** (e.g. "read `~/.zshrc` for 1 minute") are a
-  **grants table** consulted when each profile is composed. TTLs expire by
-  simply not being included at the next spawn.
+- **Dynamic capability grants** (e.g. "allow network in this worktree for 15
+  minutes") are a **grants table** consulted when each profile is composed.
+  Network grants use canonical project/worktree scope; TTLs expire simply by not
+  being included at the next spawn. Running profiles remain immutable.
 - **In-process tools** (`read`/`edit`/`glob`/`grep`/`webfetch`) get a
   per-session policy guard in the server process honoring the same grants
   table. Kernel-grade enforcement for them (sandbox extensions) is phase two.
@@ -52,7 +53,7 @@ reduce. Rejected for daily use.
 | Shell path | Shim binary swaps the shell executable; command string untouched | OpenCode's own permission rules, scanner, and directory authorization evaluate the *real* command; history stays intact. |
 | In-process tools | Permission hook enforcing the same workspace + grants policy | Policy layer, not kernel boundary. Enforced by the same process that runs the tools. |
 | Permission UX | OpenCode's native permission system (`ask` flow) | No MCP server needed for approvals. Once the shell is contained, permission rules on file tools stop being advisory: the `cat` bypass no longer exists. |
-| Egress | Phase 1: deny-by-default network in profiles (Linux: bwrap `--unshare-all` analog). Domain allowlists require a TLS-intercepting proxy — phase 2+, same tradeoff sandbox-runtime made. | |
+| Egress | Deny-by-default plus worktree-scoped temporary/permanent grants, evaluated at each new shell spawn; see `network-grants.md`. Domain allowlists and hard cutoff of running processes require a TLS-intercepting/revocable proxy. | |
 
 ## 4. Reference projects
 
@@ -228,7 +229,8 @@ model as cloning any repository and is out of scope for a process sandbox.
 ## 9. Open questions
 
 - Exact grants surface: file paths only, or also ports/hosts?
-- Per-session vs per-project grants lifetime.
+- Network grants are currently worktree-scoped; genuinely session-scoped grants
+  need trusted session identity in OpenCode's shell-creation event.
 - Whether the shim should also cover TUI interactive shells (spawned outside
   the shell-creation path today — nikaro's plugin documents the same gap).
 - Extension consume semantics to verify empirically: does a consumed file

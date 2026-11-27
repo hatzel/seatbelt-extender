@@ -1,8 +1,11 @@
+import type { StorageDomain } from "@opencode/plugin/promise/storage"
 import { NativeHelper } from "./native.js"
+import { NetworkGrantBroker } from "./network-grants.js"
+import type { NetworkGrantSource, NetworkLifetime } from "./network-grants.js"
 import { parseOptions } from "./options.js"
 import type { PluginOptions } from "./options.js"
 import { assertOutsideRoots, canonicalExecutable, commandCwd, projectRoots } from "./paths.js"
-import { buildProjectPolicy, requestForDirectory, stateNamespace } from "./policy.js"
+import { buildProjectPolicy, effectivePolicyFingerprint, requestForDirectory, stateNamespace } from "./policy.js"
 import type { ProjectPolicy } from "./policy.js"
 import { RequestStore } from "./request-store.js"
 import type { PluginLocation, ShellCreateBefore } from "./types.js"
@@ -28,6 +31,7 @@ export class ShellContainment {
   private readonly requests: RequestStore
   private readonly options: PluginOptions
   private readonly mandatoryRealShell: string | undefined
+  private readonly networkGrants: NetworkGrantBroker
   private readonly probes = new Map<string, Promise<void>>()
 
   private constructor(
@@ -35,16 +39,22 @@ export class ShellContainment {
     helper: NativeHelper,
     requests: RequestStore,
     options: PluginOptions,
+    networkGrants: NetworkGrantBroker,
     mandatoryRealShell?: string,
   ) {
     this.policy = policy
     this.helper = helper
     this.requests = requests
     this.options = options
+    this.networkGrants = networkGrants
     this.mandatoryRealShell = mandatoryRealShell
   }
 
-  static async create(location: PluginLocation, rawOptions: unknown): Promise<ShellContainment> {
+  static async create(
+    location: PluginLocation,
+    rawOptions: unknown,
+    storage: Pick<StorageDomain, "get" | "set">,
+  ): Promise<ShellContainment> {
     const options = parseOptions(rawOptions)
     const roots = await projectRoots(location)
     const policy = buildProjectPolicy(roots)
@@ -57,7 +67,21 @@ export class ShellContainment {
     }
     const requests = await RequestStore.open(options.stateDir, stateNamespace(policy), options.requestTtlMs)
     assertOutsideRoots(requests.directory, roots, "request state")
-    return new ShellContainment(policy, helper, requests, options, mandatoryRealShell)
+    const networkGrants = await NetworkGrantBroker.open(storage, roots)
+    if (networkGrants.problem !== undefined) console.error(networkGrants.problem)
+    return new ShellContainment(policy, helper, requests, options, networkGrants, mandatoryRealShell)
+  }
+
+  requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource) {
+    return this.networkGrants.request(lifetime, source)
+  }
+
+  networkAccessStatus() {
+    return this.networkGrants.status()
+  }
+
+  revokeNetworkAccess(grantID: string) {
+    return this.networkGrants.revoke(grantID)
   }
 
   async beforeShell(event: ShellCreateBefore): Promise<void> {
@@ -78,12 +102,14 @@ export class ShellContainment {
       throw new Error("seatbelt-extender: refusing to wrap the sbx helper as its own real shell")
     }
 
-    const request = requestForDirectory(this.policy, cwd)
+    const network = this.networkGrants.networkMode()
+    const request = requestForDirectory(this.policy, cwd, network)
     const retainForMs = Math.max(this.options.requestTtlMs, event.timeout + 60_000)
     const pending = await this.requests.create(request, retainForMs)
     try {
       const version = await this.helper.version()
-      await this.ensureProbed(`${this.policy.fingerprint}:${version}`, pending.path)
+      const policyFingerprint = effectivePolicyFingerprint(this.policy, network)
+      await this.ensureProbed(`${policyFingerprint}:${version}`, pending.path)
 
       // Commit only after every fallible step. OpenCode must treat a hook throw as blocking creation.
       event.env.SBX_REQUEST = pending.path

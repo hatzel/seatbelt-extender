@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { parseOptions } from "../src/options.js"
-import { buildProjectPolicy, requestForDirectory } from "../src/policy.js"
+import { buildProjectPolicy, effectivePolicyFingerprint, requestForDirectory } from "../src/policy.js"
 import { fixture, harness } from "./harness.js"
 
 const valid = { binary: "/trusted/sbx", stateDir: "/trusted/state" }
@@ -80,6 +80,14 @@ test("policy serializes exactly to the Rust v1 schema and escapes unusual paths"
   assert.equal("command" in request, false)
   assert.throws(() => requestForDirectory(first, "/outside"), /out-of-project cwd/)
   assert.notEqual(first.fingerprint, buildProjectPolicy({ projectRoot, worktreeRoot: `${worktreeRoot}-other` }).fingerprint)
+})
+
+test("effective network mode changes only the native mode and probe identity", () => {
+  const policy = buildProjectPolicy({ projectRoot: "/work/project", worktreeRoot: "/work/project" })
+  const denied = requestForDirectory(policy, "/work/project", "deny")
+  const allowed = requestForDirectory(policy, "/work/project", "allow")
+  assert.deepEqual({ ...allowed, network: denied.network }, denied)
+  assert.notEqual(effectivePolicyFingerprint(policy, "deny"), effectivePolicyFingerprint(policy, "allow"))
 })
 
 test("same-root worktree does not duplicate broad rules", () => {

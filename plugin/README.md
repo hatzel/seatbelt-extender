@@ -2,8 +2,9 @@
 
 **Shell containment only.** This package adapts OpenCode V2 shell creation to the
 native `sbx` helper. It does **not** guard in-process file tools (`read`, `edit`,
-`glob`, `grep`), web tools, MCP/LSP processes, grants, TTL approvals, or TUI-only
-shell paths. Do not describe an installation as full agent containment.
+`glob`, `grep`), web tools, MCP/LSP processes, filesystem-grant approvals, or
+TUI-only shell paths. Worktree network grants affect only the managed shell path.
+Do not describe an installation as full agent containment.
 
 Implemented against the current V2 documentation (checked with OpenCode 2.3.0):
 
@@ -94,8 +95,9 @@ see `../scripts/vm-lab/README.md`.
 1. The real exported `setup` registers the hook immediately. Later option,
    location, cwd, executable, request, and spawn errors reject `create.before`.
 2. Project/worktree policy is built once: project/worktree writes and reads,
-   fake-credential deny paths (`.env`, `.ssh`, `.aws`, `.gnupg`), empty grants,
-   and `network: "deny"`. HOME and TMP are `.sandbox-home`/`.sandbox-tmp` in the
+   fake-credential deny paths (`.env`, `.ssh`, `.aws`, `.gnupg`), empty
+   filesystem grants, and default `network: "deny"`. An active worktree network
+   grant can select `allow` for a new command. HOME and TMP are `.sandbox-home`/`.sandbox-tmp` in the
    worktree. An outside cwd is rejected rather than widening policy.
 3. A unique per-command v1 request is written with `open("wx", 0o600)`, `fsync`,
    and atomic rename. Its `workdir` is the actual canonical event cwd. JSON never
@@ -103,8 +105,9 @@ see `../scripts/vm-lab/README.md`.
    and policy; concurrent hooks never reuse a command request file.
 4. Before the first command, the plugin asynchronously runs `sbx version`, checks
    the current JSON identity, and runs `sbx probe --request <that-request>`.
-   Successful probes are cached only by static policy fingerprint + helper
-   version; concurrent calls share one in-flight probe. Timeouts, spawn errors,
+   Successful probes are cached only by effective policy fingerprint (including
+   network allow/deny) + helper version; concurrent calls share one in-flight
+   probe. Timeouts, spawn errors,
    nonzero probes, and malformed output reject the command. Failure is evicted,
    so later calls retry with fresh diagnostics. Separate plugin instances keep
    independent caches.
@@ -121,6 +124,39 @@ Cleanup is conservative: active hook files are skipped; stale cleanup scans at
 most 128 entries and removes at most 16, ignores symlinks/unrelated files, and
 retains each request for at least `requestTtlMs` and, when longer, the event
 timeout plus one extra minute.
+
+## Worktree network grants
+
+The plugin registers three model-callable tools:
+
+- `seatbelt_request_network_access({ lifetime })` requests unrestricted network
+  access for **new shell commands in the canonical project/worktree policy
+  namespace**. Use `{ "lifetime": { "type": "ttl", "seconds": 900 } }` for a
+  bounded grant or `{ "lifetime": { "type": "forever" } }` for an indefinite one.
+  TTLs range from 60 through 604800 seconds.
+- `seatbelt_network_access_status({})` lists active and expired, non-revoked
+  grants for that worktree.
+- `seatbelt_revoke_network_access({ "grantID": "..." })` prevents later shell
+  commands from selecting the grant unless another grant still applies.
+
+Every request calls OpenCode's native `permission.assert` with action
+`seatbelt.network`. Temporary and permanent requests use independent
+`temporary`/`permanent` saved-approval resources. Add explicit `ask` rules in
+trusted managed configuration (see `examples/managed-opencode.jsonc`); the broad
+OpenCode default otherwise allows them without a prompt. Configured denies still
+win. An **Allow always** decision saves approval for future matching *requests*;
+it does not itself issue, renew, or extend a broker grant.
+
+Approved records persist through `ctx.storage` and are scoped to canonical
+project/worktree roots. Every session in that worktree shares active grants, not
+just the requesting session. Other projects and worktrees remain denied. Storage
+corruption and write/read failures fail closed to network denial.
+
+**TTL is an admission window, not a hard network cutoff.** A command authorized
+while a grant is active keeps its immutable Seatbelt profile until that process
+and all descendants exit. Expiry or revocation affects only later shell profile
+composition. Grants are unrestricted egress, not host/domain allowlists, and do
+not cover OpenCode's unsandboxed web, MCP, LSP, or other non-shell surfaces.
 
 ### Architectural containment limit
 

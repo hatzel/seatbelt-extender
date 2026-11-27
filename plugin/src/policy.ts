@@ -91,7 +91,11 @@ export function stateNamespace(policy: ProjectPolicy): string {
     .digest("hex")
 }
 
-export function requestForDirectory(policy: ProjectPolicy, workdir: string): SbxRequest {
+export function requestForDirectory(
+  policy: ProjectPolicy,
+  workdir: string,
+  network: "deny" | "allow" = policy.network,
+): SbxRequest {
   if (!isWithin(policy.roots.projectRoot, workdir) && !isWithin(policy.roots.worktreeRoot, workdir)) {
     throw new Error(`seatbelt-extender: refusing request for out-of-project cwd ${workdir}`)
   }
@@ -105,6 +109,13 @@ export function requestForDirectory(policy: ProjectPolicy, workdir: string): Sbx
     extra_write: [...policy.extraWrite],
     deny_read: [...policy.denyRead],
     grants: [...policy.grants],
-    network: policy.network,
+    network,
   }
+}
+
+/** Probe identity for the effective profile, excluding only per-command cwd. */
+export function effectivePolicyFingerprint(policy: ProjectPolicy, network: "deny" | "allow"): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ static_policy: policy.fingerprint, network }))
+    .digest("hex")
 }

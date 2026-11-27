@@ -13,6 +13,17 @@ Everything below was actually executed; nothing is assumed from documentation.
 > OpenCode are unavailable on the current PATH. No Tart/VM provisioning has run.
 > The results below describe the preceding configuration, not a completed VM
 > red-team run.
+>
+> Worktree network grants were then added. `npm --prefix plugin run check`
+> passed TypeScript checks and **36 plugin tests**, including TTL boundaries,
+> persistence, revocation, concurrent issuance, corruption/write failure, native
+> permission assertions, and allow/deny probe-cache partitioning.
+> `npm --prefix plugin run smoke:opencode` also passed against a real isolated
+> OpenCode 2.3.0 server with the new tools registered. The result was
+> `target/opencode-v2-fake-hooked-smoke-1795558229320-5de0cac6-63f0-4646-a2b0-7051071b72bc/result.json`.
+> No model provider was used, so native once/always UI behavior was not exercised.
+> The real-kernel and native managed OpenCode suites were not rerun from this
+> already-jailed shell; the native helper itself was unchanged by those grants.
 
 ## Final test results (this host, this tree)
 

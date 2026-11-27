@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { ShellContainment } from "./containment.js"
+import { registerNetworkTools } from "./network-tools.js"
 
 export default Plugin.define({
   id: "seatbelt-extender.shell-spike",
@@ -12,7 +13,7 @@ export default Plugin.define({
     const initialize = async (): Promise<ShellContainment> => {
       if (active !== undefined) return active
       if (initializing !== undefined) return initializing
-      const flight = ShellContainment.create(location, rawOptions)
+      const flight = ShellContainment.create(location, rawOptions, ctx.storage)
       initializing = flight
       try {
         active = await flight
@@ -27,9 +28,11 @@ export default Plugin.define({
       const containment = await initialize()
       await containment.beforeShell(event)
     })
+    const tools = await registerNetworkTools(ctx, initialize)
 
     return async () => {
       await registration.dispose()
+      await tools.dispose()
     }
   },
 })

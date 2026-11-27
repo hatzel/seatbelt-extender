@@ -45,7 +45,13 @@
     { "action": "read", "resource": "*.aws/*", "effect": "ask" },
     { "action": "read", "resource": "*.gnupg/*", "effect": "ask" },
 
-    { "action": "shell", "resource": "*", "effect": "allow" }
+    { "action": "shell", "resource": "*", "effect": "allow" },
+
+    // These affect only requests for future shell profile grants. They do not
+    // enable networking by themselves. Temporary and permanent grants have
+    // independent saved-approval resources.
+    { "action": "seatbelt.network", "resource": "temporary", "effect": "ask" },
+    { "action": "seatbelt.network", "resource": "permanent", "effect": "ask" }
   ],
 
   // These are hard controls, not prompts. Broader configuration wins over projects.

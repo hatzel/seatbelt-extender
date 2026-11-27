@@ -80,6 +80,8 @@ const globalConfig = mandatory
         { action: "read", resource: "*.aws/*", effect: "ask" },
         { action: "read", resource: "*.gnupg/*", effect: "ask" },
         { action: "shell", resource: "*", effect: "allow" },
+        { action: "seatbelt.network", resource: "temporary", effect: "ask" },
+        { action: "seatbelt.network", resource: "permanent", effect: "ask" },
       ],
       policies: [
         { action: "plugin.use", resource: "*", effect: "deny" },
@@ -222,6 +224,8 @@ try {
     assert.equal(effectOf("shell", "*"), "allow")
     assert.equal(effectOf("*", "*"), "allow")
     assert.equal(effectOf("external_directory", "*"), "deny")
+    assert.equal(effectOf("seatbelt.network", "temporary"), "ask")
+    assert.equal(effectOf("seatbelt.network", "permanent"), "ask")
     assert.equal(effectOf("read", "/**"), "ask")
     assert.equal(effectOf("glob", "*"), "allow")
     assert.equal(effectOf("grep", "*"), "allow")
