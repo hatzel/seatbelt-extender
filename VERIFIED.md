@@ -6,6 +6,14 @@ Toolchain: rustc/cargo 1.93.0 (2026-01-19) at
 `PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`).
 Everything below was actually executed; nothing is assumed from documentation.
 
+> Pending re-verification (2026-11-24): the managed example now hard-denies
+> `external_directory`, and `scripts/vm-lab/` adds the adversarial VM harness.
+> The local Bash checks and four analyzer + three mocked-driver tests pass, but
+> the changed managed OpenCode smoke could not be rerun here because Node and
+> OpenCode are unavailable on the current PATH. No Tart/VM provisioning has run.
+> The results below describe the preceding configuration, not a completed VM
+> red-team run.
+
 ## Final test results (this host, this tree)
 
 ```

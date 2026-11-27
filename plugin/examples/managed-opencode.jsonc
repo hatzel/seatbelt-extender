@@ -21,13 +21,17 @@
     }
   ],
 
-  // Normal project-relative reads and edits do not need prompting.
-  // Canonical absolute paths stay on ask. Shell commands are allowed, with
-  // Seatbelt enforcing their OS resources. Later matching rules take precedence.
+  // Normal project-relative reads, searches, and edits do not need prompting.
+  // In-process tools must not cross the project boundary. Canonical absolute
+  // and sensitive paths stay on ask as defense in depth. Shell commands are
+  // allowed, with Seatbelt enforcing OS resources. Later matching rules win.
   "permissions": [
-    { "action": "*", "resource": "*", "effect": "ask" },
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
     { "action": "read", "resource": "*", "effect": "allow" },
     { "action": "read", "resource": "/**", "effect": "ask" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": "/**", "effect": "ask" },
 

@@ -65,9 +65,12 @@ const globalConfig = mandatory
   ? {
       update: "disable",
       permissions: [
-        { action: "*", resource: "*", effect: "ask" },
+        { action: "*", resource: "*", effect: "allow" },
+        { action: "external_directory", resource: "*", effect: "deny" },
         { action: "read", resource: "*", effect: "allow" },
         { action: "read", resource: "/**", effect: "ask" },
+        { action: "glob", resource: "*", effect: "allow" },
+        { action: "grep", resource: "*", effect: "allow" },
         { action: "edit", resource: "*", effect: "allow" },
         { action: "edit", resource: "/**", effect: "ask" },
         { action: "read", resource: "*.env", effect: "ask" },
@@ -217,7 +220,11 @@ try {
     }
     assert.equal(effectOf("read", "*.env.example"), "allow")
     assert.equal(effectOf("shell", "*"), "allow")
+    assert.equal(effectOf("*", "*"), "allow")
+    assert.equal(effectOf("external_directory", "*"), "deny")
     assert.equal(effectOf("read", "/**"), "ask")
+    assert.equal(effectOf("glob", "*"), "allow")
+    assert.equal(effectOf("grep", "*"), "allow")
     assert.equal(effectOf("edit", "/**"), "ask")
   }
 
@@ -317,7 +324,7 @@ try {
           mandatoryManagedShell: true,
           unarmedShellRejected,
           untrustedProjectPluginRejected: true,
-          permissionsConfigured: "project read/edit and shell allow; external and sensitive reads ask",
+          permissionsConfigured: "external_directory deny; project read/search/edit and shell allow; absolute and sensitive reads ask",
         }
       : {}),
     ...(native ? {} : { observedShellArgvBeforeCommand: executions[0].argv.slice(0, -1), probeCount: 1 }),

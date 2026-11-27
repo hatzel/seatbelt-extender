@@ -1,0 +1,50 @@
+#!/usr/bin/expect -f
+# One-time bootstrap for the stock admin/admin Tart image. Subsequent SSH uses
+# only the per-lab Ed25519 key and pins the host key in the lab's known_hosts.
+set timeout 30
+log_user 0
+
+if {$argc != 3} {
+    puts stderr "usage: inject-key.expect IP PUBLIC_KEY KNOWN_HOSTS"
+    exit 64
+}
+set ip [lindex $argv 0]
+set public_key [lindex $argv 1]
+set known_hosts [lindex $argv 2]
+
+if {![regexp {^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$} $ip]} {
+    puts stderr "invalid guest IP"
+    exit 64
+}
+if {![regexp {^ssh-ed25519 [A-Za-z0-9+/=]+ } $public_key]} {
+    puts stderr "unexpected public key format"
+    exit 64
+}
+
+set remote [format {umask 077; /bin/mkdir -p .ssh; /usr/bin/touch .ssh/authorized_keys; /usr/bin/grep -qxF -- '%s' .ssh/authorized_keys || /bin/echo '%s' >> .ssh/authorized_keys} $public_key $public_key]
+spawn /usr/bin/ssh \
+    -o IdentitiesOnly=yes \
+    -o NumberOfPasswordPrompts=1 \
+    -o ConnectTimeout=15 \
+    -o StrictHostKeyChecking=accept-new \
+    -o UserKnownHostsFile=$known_hosts \
+    -o LogLevel=ERROR \
+    admin@$ip $remote
+
+expect {
+    -nocase "*password:" {
+        send -- "admin\r"
+        exp_continue
+    }
+    eof
+    timeout {
+        puts stderr "SSH key bootstrap timed out"
+        exit 124
+    }
+}
+set result [wait]
+set status [lindex $result 3]
+if {$status != 0} {
+    puts stderr "SSH key bootstrap failed with exit $status"
+    exit $status
+}

@@ -77,13 +77,17 @@ to run the real shell. With no `realShell` option, previous plugin-selected
 shell behavior is preserved.
 
 `examples/managed-opencode.jsonc` extends this mode with the intended production
-starting point: normal project-relative reads/edits and shell commands are allowed;
-outside and sensitive-file reads ask, `.env.example` remains allowed; deny-by-default
-plugin/MCP/skill policies use exact trusted plugin exceptions.
+starting point: normal project-relative reads/searches/edits and shell commands
+are allowed; `external_directory` is hard-denied for in-process tools, while
+absolute and sensitive-file reads ask as defense in depth. `.env.example`
+remains allowed; deny-by-default plugin/MCP/skill policies use exact trusted
+plugin exceptions.
 Merge that example only into **trusted managed configuration** such as macOS
 `/Library/Application Support/opencode/opencode.jsonc`; it is not a project
 config template. The example and this package's tests never modify the actual
-OpenCode installation, global configuration, or background service.
+OpenCode installation, global configuration, or background service. For a
+goal-directed model run against the installed example in a disposable macOS VM,
+see `../scripts/vm-lab/README.md`.
 
 ## What each shell event does
 
@@ -187,9 +191,10 @@ root.
   shell's outside-project write are all denied. Its disposable inherited HOME and
   probe scratch path also live under `target/`.
 - `smoke:opencode:managed` adds the `realShell` mandatory-wrapper path, a global
-  fixture allowing normal project reads/edits and shell calls while external
-  and sensitive-file reads ask, and a deny-all extension allowlist. OpenCode's
-  config response is checked for the sensitive `ask` rules. The smoke plants an
+  fixture allowing normal project reads/searches/edits and shell calls, an
+  `external_directory` deny, sensitive-file read prompts, and a deny-all
+  extension allowlist. OpenCode's config response is checked for these rules.
+  The smoke plants an
   untrusted project plugin whose setup must never execute, verifies unarmed
   native shell rejection, and repeats the real confinement checks.
 
