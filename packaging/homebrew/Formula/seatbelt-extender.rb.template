@@ -1,0 +1,83 @@
+class SeatbeltExtender < Formula
+  desc "macOS Seatbelt command helper and OpenCode V2 shell-containment plugin"
+  homepage __HOMEPAGE_RUBY__
+  url __SOURCE_URL_RUBY__
+  sha256 __SHA256_RUBY__
+  version __VERSION_RUBY__
+  license "MIT"
+
+  depends_on :macos
+  depends_on "node" => :build
+  depends_on "rust" => :build
+
+  # npm dependencies are downloaded from the integrity-locked package-lock in
+  # fetch, which has network access. The install/build phase is offline.
+  deny_network_access!
+
+  def fetch
+    system "cargo", "fetch", *std_cargo_fetch_args
+    cd "plugin" do
+      system "npm", "ci", "--omit=dev", *std_npm_args(prefix: false)
+    end
+  end
+
+  def install
+    runtime = libexec/"seatbelt-extender"
+    system "cargo", "install", *std_cargo_args(root: runtime)
+
+    # OpenCode loads the TypeScript source directly. Development-only tsc and
+    # @types/node are omitted; runtime imports remain inside this plugin tree.
+    (runtime/"plugin").install "plugin/package.json", "plugin/package-lock.json",
+                              "plugin/README.md", "plugin/src", "plugin/examples",
+                              "plugin/node_modules"
+
+    inreplace "packaging/homebrew/apply-managed-config.sh",
+              "@@HOMEBREW_RUNTIME_DIR@@", "#{opt_libexec}/seatbelt-extender"
+    bin.install "packaging/homebrew/apply-managed-config.sh" => "seatbelt-extender-managed-config"
+    bin.install_symlink runtime/"bin/sbx"
+
+    doc.install "README.md", "packaging/homebrew/README.md" => "HOMEBREW.md"
+  end
+
+  def caveats
+    <<~EOS
+      Runtime files are under:
+        #{opt_libexec}/seatbelt-extender
+
+      No OpenCode configuration was installed or changed. Preview and, only if
+      desired, apply the root-owned managed configuration separately with:
+        #{opt_bin}/seatbelt-extender-managed-config --dry-run
+        #{opt_bin}/seatbelt-extender-managed-config
+
+      Seatbelt is macOS-only. The helper uses private libsandbox APIs and is
+      verified on macOS 26.2 arm64; other macOS versions and Intel are unverified.
+    EOS
+  end
+
+  test do
+    identity = JSON.parse(shell_output("#{bin}/sbx version"))
+    assert_equal "sbx", identity["name"]
+    assert_equal version.to_s, identity["version"]
+    assert_equal "macos", identity["os"]
+
+    project = testpath/"project"
+    home = testpath/"synthetic-home"
+    temporary = testpath/"synthetic-tmp"
+    [project, home, temporary].each(&:mkpath)
+    request = testpath/"request.json"
+    request.write JSON.generate(
+      version: 1,
+      project_root: project.to_s,
+      home: home.to_s,
+      temp_dir: temporary.to_s,
+      network: "deny",
+    )
+    profile = shell_output("#{bin}/sbx compose --request #{request}")
+    assert_match "(deny default)", profile
+
+    runtime = opt_libexec/"seatbelt-extender"
+    assert_path_exists runtime/"bin/sbx"
+    assert_path_exists runtime/"plugin/src/index.ts"
+    assert_path_exists runtime/"plugin/node_modules/@opencode/plugin/package.json"
+  end
+end

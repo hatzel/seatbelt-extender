@@ -89,6 +89,11 @@ uses `{env:HOME}/.local/state/seatbelt-extender`, expanded by OpenCode. The
 script does not install an npm package globally, modify the shared OpenCode
 service, or reload it explicitly; use OpenCode's normal `/reload` behavior.
 
+For a custom-tap Homebrew alternative (without waiting for homebrew-core), see
+`packaging/homebrew/README.md`. Homebrew installs only the runtime; applying
+managed OpenCode configuration remains a separate explicit action. Choose one
+runtime installation route rather than mixing Homebrew and system paths.
+
 ## JSON request/policy schema
 
 Produced by the TypeScript plugin per spawn (or supplied directly). Strict validation:
