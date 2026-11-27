@@ -197,10 +197,11 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
         }
     }
 
-    // --- metadata ancestors (getcwd support) ---------------------------------
+    // --- metadata ancestors (getcwd/path resolution support) ------------------
     // getcwd(2) walks every ancestor directory; grant file-read-metadata on
-    // the *literal* ancestor chains of the workspace-adjacent roots only.
-    let mut meta_lit: Vec<String> = Vec::new();
+    // the *literal* ancestor chains of the workspace-adjacent roots. Homebrew's
+    // Node also canonicalizes the /opt parent before reaching /opt/homebrew.
+    let mut meta_lit: Vec<String> = vec!["/opt".into()];
     for root in [&req.project_root, &workdir, &home, &temp] {
         for a in ancestor_chain(root) {
             meta_lit.push(a);
@@ -474,8 +475,13 @@ mod tests {
             .lines()
             .find(|line| line.starts_with("(allow process-exec*"))
             .unwrap();
+        let metadata = text
+            .lines()
+            .find(|line| line.starts_with("(allow file-read-metadata"))
+            .unwrap();
         assert!(read.contains("(subpath \"/opt/homebrew\")"));
         assert!(exec.contains("(subpath \"/opt/homebrew\")"));
+        assert!(metadata.contains("(literal \"/opt\")"));
         assert!(!text.lines().any(|line| {
             line.contains("file-write*") && line.contains("(subpath \"/opt/homebrew\")")
         }));

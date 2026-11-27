@@ -24,6 +24,11 @@ Everything below was actually executed; nothing is assumed from documentation.
 > No model provider was used, so native once/always UI behavior was not exercised.
 > The real-kernel and native managed OpenCode suites were not rerun from this
 > already-jailed shell; the native helper itself was unchanged by those grants.
+>
+> A later confined plugin check exposed that Homebrew Node also stats `/opt`
+> during startup. A literal `/opt` metadata rule and a real kernel Node
+> regression were added; rebuilding and rerunning the native suite remains
+> pending in the confined authoring environment.
 
 ## Final test results (this host, this tree)
 

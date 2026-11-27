@@ -902,6 +902,25 @@ fn baseline_system_utilities() {
     } else {
         eprintln!("note: Homebrew uv not present on this host; optional check skipped");
     }
+
+    // Node canonicalizes /opt itself during startup, not just /opt/homebrew.
+    let node = Path::new("/opt/homebrew/bin/node");
+    if node.exists() {
+        let out = run_sbx(
+            &req,
+            &[node.to_str().unwrap(), "-e", "process.stdout.write('node-ok')"],
+        );
+        assert_eq!(
+            code(&out),
+            0,
+            "Homebrew node exists but failed under the baseline: exit {}\nstderr: {}",
+            code(&out),
+            stderr_s(&out)
+        );
+        assert_eq!(stdout_s(&out), "node-ok");
+    } else {
+        eprintln!("note: Homebrew node not present on this host; optional check skipped");
+    }
 }
 
 /// 12. Malformed JSON, invalid policy, and sandbox-init failures fail closed

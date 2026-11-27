@@ -192,10 +192,11 @@ host, the last matching rule wins** (even across different specificities):
    CLT; `process-fork`, `mach-lookup`, `sysctl-read`, `system-socket`,
    `ipc-posix-shm/-sem`, `process-info*`; `file-write*` on `/dev/null`,
    `/dev/zero`, `/dev/tty`. Network: nothing (denied) or `(allow network*)`.
-3. `file-read-metadata` on the **literal ancestor chains** of
-   project/workdir/home/temp (and extra/grant paths) — needed because
-   `getcwd(2)` walks every ancestor directory. Metadata (stat) only, never
-   data or listings.
+3. `file-read-metadata` on `/opt` (Homebrew parent traversal) and the
+   **literal ancestor chains** of project/workdir/home/temp (and extra/grant
+   paths) — needed because `getcwd(2)` walks every ancestor directory and some
+   runtimes canonicalize parent directories. Metadata (stat) only, never data
+   or listings.
 4. Writes: project, workdir, synthetic home, private temp, `extra_write`.
 5. Broad reads: same roots plus `extra_read`.
 6. **`deny_read` rules** — emitted *after* the broad allows, so a narrower
