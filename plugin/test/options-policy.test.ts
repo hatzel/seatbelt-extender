@@ -13,9 +13,15 @@ test("options are absolute, explicit, bounded, and reject unknown fields", () =>
     probeTimeoutMs: 10_000,
     requestTtlMs: 3_600_000,
     allowUnsandboxedTool: false,
+    extraRead: [],
   })
   assert.equal(parseOptions({ ...valid, realShell: "/bin/sh" }).realShell, "/bin/sh")
   assert.equal(parseOptions({ ...valid, allowUnsandboxedTool: true }).allowUnsandboxedTool, true)
+  assert.deepEqual(
+    parseOptions({ ...valid, extraRead: ["/Users/alice/.pyenv", "/Users/alice/.rustup", "/Users/alice/.pyenv"] }).extraRead,
+    ["/Users/alice/.pyenv", "/Users/alice/.rustup"],
+  )
+  assert.deepEqual(parseOptions({ ...valid, extraRead: [] }).extraRead, [])
   for (const value of [
     null,
     [],
@@ -29,6 +35,14 @@ test("options are absolute, explicit, bounded, and reject unknown fields", () =>
     { ...valid, realShell: "relative/sh" },
     { ...valid, realShell: "/bin/../sh" },
     { ...valid, allowUnsandboxedTool: "yes" },
+    { ...valid, extraRead: "/Users/alice/.rustup" },
+    { ...valid, extraRead: null },
+    { ...valid, extraRead: [123] },
+    { ...valid, extraRead: ["relative/path"] },
+    { ...valid, extraRead: ["/Users/alice/../.rustup"] },
+    { ...valid, extraRead: ["/Users/alice/.rustup/"] },
+    { ...valid, extraRead: ["/"] },
+    { ...valid, extraRead: [""] },
     { ...valid, probeTimeoutMs: 0 },
     { ...valid, probeTimeoutMs: 1.5 },
     { ...valid, probeTimeoutMs: 60_001 },
@@ -84,6 +98,7 @@ test("policy serializes exactly to the Rust v1 schema and escapes unusual paths"
       { path: `${worktreeRoot}/opencode.jsonc`, match: "literal" },
       `${worktreeRoot}/.opencode`,
     ],
+    deny_env_files: true,
     grants: [],
     network: "deny",
   })
@@ -118,4 +133,31 @@ test("same-root worktree does not duplicate broad rules", () => {
     { path: "/work/project/opencode.jsonc", match: "literal" },
     "/work/project/.opencode",
   ])
+})
+
+test("policy merges static extraRead paths without widening extraWrite and updates fingerprint", () => {
+  const sameRoots = { projectRoot: "/work/project", worktreeRoot: "/work/project" }
+  const baseline = buildProjectPolicy(sameRoots)
+  const withToolchains = buildProjectPolicy(sameRoots, undefined, [
+    "/Users/alice/.pyenv",
+    "/Users/alice/.rustup",
+    "/Users/alice/.pyenv",
+  ])
+  const request = requestForDirectory(withToolchains, "/work/project")
+  assert.deepEqual(request.extra_read, ["/Users/alice/.pyenv", "/Users/alice/.rustup"])
+  assert.deepEqual(request.extra_write, [])
+  assert.notEqual(baseline.fingerprint, withToolchains.fingerprint)
+  assert.notEqual(
+    withToolchains.fingerprint,
+    buildProjectPolicy(sameRoots, undefined, ["/Users/alice/.rustup"]).fingerprint,
+  )
+
+  const splitRoots = { projectRoot: "/work/project", worktreeRoot: "/external/wt" }
+  const splitPolicy = buildProjectPolicy(splitRoots, undefined, [
+    "/external/wt",
+    "/Users/alice/.rustup",
+  ])
+  const splitRequest = requestForDirectory(splitPolicy, "/external/wt")
+  assert.deepEqual(splitRequest.extra_read, ["/external/wt", "/Users/alice/.rustup"])
+  assert.deepEqual(splitRequest.extra_write, ["/external/wt"])
 })

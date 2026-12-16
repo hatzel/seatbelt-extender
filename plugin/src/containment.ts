@@ -84,7 +84,7 @@ export class ShellContainment {
       const canonicalStateRoot = assertRequestPath(await realpath(options.stateDir), "canonical stateDir")
       sandboxDirs = await prepareSandboxCache(options.cacheDir, worktreeNamespace(roots), roots, canonicalStateRoot)
     }
-    const policy = buildProjectPolicy(roots, sandboxDirs)
+    const policy = buildProjectPolicy(roots, sandboxDirs, options.extraRead)
     const requests = await RequestStore.open(options.stateDir, stateNamespace(policy), options.requestTtlMs)
     assertOutsideRoots(requests.directory, roots, "request state")
     const stateRoot = path.posix.dirname(requests.directory)

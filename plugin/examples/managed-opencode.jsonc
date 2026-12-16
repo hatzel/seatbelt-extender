@@ -22,6 +22,8 @@
         "stateDir": "/absolute/private/state/outside/the/project",
         "cacheDir": "/absolute/private/cache/outside/the/project",
         "realShell": "/bin/sh",
+        // Optional static read-only paths (e.g. personal toolchains like "{env:HOME}/.rustup").
+        "extraRead": [],
         // Set to true to opt into the break-glass seatbelt_run_unsandboxed tool.
         "allowUnsandboxedTool": false,
         "probeTimeoutMs": 10000,

@@ -16,6 +16,7 @@ export interface SbxRequest {
   readonly extra_write: readonly PathRule[]
   readonly deny_read: readonly PathRule[]
   readonly deny_write: readonly PathRule[]
+  readonly deny_env_files: boolean
   readonly grants: readonly Grant[]
   readonly network: "deny" | "allow"
 }
@@ -28,6 +29,7 @@ export interface ProjectPolicy {
   readonly extraWrite: readonly PathRule[]
   readonly denyRead: readonly PathRule[]
   readonly denyWrite: readonly PathRule[]
+  readonly denyEnvFiles: boolean
   readonly grants: readonly Grant[]
   readonly network: "deny"
   /** Excludes only per-command workdir. Any static policy/grant change changes this. */
@@ -54,9 +56,30 @@ export function worktreeNamespace(roots: ProjectRoots): string {
     .digest("hex")
 }
 
-export function buildProjectPolicy(roots: ProjectRoots, sandboxDirs?: SandboxDirs): ProjectPolicy {
+function pathRuleKey(rule: PathRule): string {
+  return typeof rule === "string" ? `subpath:${rule}` : `${rule.match}:${rule.path}`
+}
+
+function dedupePathRules(rules: readonly PathRule[]): PathRule[] {
+  const seen = new Set<string>()
+  const result: PathRule[] = []
+  for (const rule of rules) {
+    const key = pathRuleKey(rule)
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(rule)
+  }
+  return result
+}
+
+export function buildProjectPolicy(
+  roots: ProjectRoots,
+  sandboxDirs?: SandboxDirs,
+  extraRead?: readonly PathRule[],
+): ProjectPolicy {
   const rootsToProtect = roots.projectRoot === roots.worktreeRoot ? [roots.projectRoot] : [roots.projectRoot, roots.worktreeRoot]
-  const extra = roots.projectRoot === roots.worktreeRoot ? [] : [roots.worktreeRoot]
+  const extraWrite: PathRule[] = roots.projectRoot === roots.worktreeRoot ? [] : [roots.worktreeRoot]
+  const mergedExtraRead: PathRule[] = dedupePathRules([...extraWrite, ...(extraRead ?? [])])
   const home = sandboxDirs?.home ?? child(roots.worktreeRoot, ".sandbox-home")
   const tempDir = sandboxDirs?.tempDir ?? child(roots.worktreeRoot, ".sandbox-tmp")
   const denyRead: PathRule[] = rootsToProtect.flatMap((root) => [
@@ -70,6 +93,7 @@ export function buildProjectPolicy(roots: ProjectRoots, sandboxDirs?: SandboxDir
     { path: child(root, "opencode.jsonc"), match: "literal" as const },
     child(root, ".opencode"),
   ])
+  const denyEnvFiles = true
   const grants: Grant[] = []
   const network = "deny" as const
   const fingerprint = createHash("sha256")
@@ -80,10 +104,11 @@ export function buildProjectPolicy(roots: ProjectRoots, sandboxDirs?: SandboxDir
         worktree_root: roots.worktreeRoot,
         home,
         temp_dir: tempDir,
-        extra_read: extra,
-        extra_write: extra,
+        extra_read: mergedExtraRead,
+        extra_write: extraWrite,
         deny_read: denyRead,
         deny_write: denyWrite,
+        deny_env_files: denyEnvFiles,
         grants,
         network,
       }),
@@ -94,10 +119,11 @@ export function buildProjectPolicy(roots: ProjectRoots, sandboxDirs?: SandboxDir
     roots,
     home,
     tempDir,
-    extraRead: [...extra],
-    extraWrite: [...extra],
+    extraRead: [...mergedExtraRead],
+    extraWrite: [...extraWrite],
     denyRead,
     denyWrite,
+    denyEnvFiles,
     grants,
     network,
     fingerprint,
@@ -148,6 +174,7 @@ export function requestForDirectory(
     extra_write: [...policy.extraWrite],
     deny_read: [...policy.denyRead],
     deny_write: [...policy.denyWrite],
+    deny_env_files: policy.denyEnvFiles,
     grants: normalizeGrants(grants),
     network,
   }

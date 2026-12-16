@@ -8,6 +8,7 @@ export interface PluginOptions {
   readonly requestTtlMs: number
   readonly realShell?: string
   readonly allowUnsandboxedTool: boolean
+  readonly extraRead: readonly string[]
 }
 
 const allowed = new Set([
@@ -18,7 +19,23 @@ const allowed = new Set([
   "requestTtlMs",
   "realShell",
   "allowUnsandboxedTool",
+  "extraRead",
 ])
+
+function parseExtraRead(value: unknown): readonly string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    throw new Error("seatbelt-extender: option extraRead must be an array of absolute path strings")
+  }
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new Error("seatbelt-extender: option extraRead must be an array of absolute path strings")
+    }
+    seen.add(assertRequestPath(item, "option extraRead"))
+  }
+  return [...seen].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+}
 
 function boundedInteger(value: unknown, name: string, minimum: number, maximum: number): number {
   if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
@@ -70,5 +87,6 @@ export function parseOptions(value: unknown): PluginOptions {
     ),
     ...(realShell === undefined ? {} : { realShell }),
     allowUnsandboxedTool: input.allowUnsandboxedTool ?? false,
+    extraRead: parseExtraRead(input.extraRead),
   }
 }

@@ -34,6 +34,10 @@ Install dependencies in this directory (`npm ci --ignore-scripts`). Add the
         // subdirectories under cacheDir). Must not overlap stateDir or project roots.
         "cacheDir": "/absolute/private/cache/outside/the/project",
 
+        // Optional; static read-only paths exposed to sandboxed shells
+        // (e.g. personal toolchains like "{env:HOME}/.rustup" or "{env:HOME}/.pyenv").
+        "extraRead": [],
+
         // Optional; defaults 10_000 and 3_600_000 respectively.
         "probeTimeoutMs": 10000,
         "requestTtlMs": 3600000
