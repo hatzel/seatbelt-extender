@@ -1,4 +1,8 @@
-# seatbelt-extender — native Seatbelt harness and shell launcher
+<div align="center">
+  <img src="assets/logo.svg" alt="seatbelt-extender logo" width="180" />
+  <h1>seatbelt-extender</h1>
+  <p><strong>Native macOS Seatbelt harness and shell launcher</strong></p>
+</div>
 
 A small, dependency-free Rust crate that implements and empirically verifies
 macOS **Seatbelt** sandboxing for per-project command confinement, the
@@ -111,6 +115,7 @@ command never runs.
                   {"path": "/etc/hosts", "match": "literal"}],
   "extra_write": ["/var/log/mytool"],
   "deny_read":   ["/Users/u/.ssh", {"path": "/w/proj/.env", "match": "subpath"}],
+  "deny_write":  [{"path": "/w/proj/opencode.json", "match": "literal"}, "/w/proj/.opencode"],
   "grants":      [{"path": "/Users/u/.zshrc", "mode": "read"},     // current
                   {"path": "/tmp/build", "mode": "read-write"}],   // per-spawn
   "network": "deny"                      // "deny" (default) | "allow"
@@ -199,8 +204,10 @@ host, the last matching rule wins** (even across different specificities):
    or listings.
 4. Writes: project, workdir, synthetic home, private temp, `extra_write`.
 5. Broad reads: same roots plus `extra_read`.
-6. **`deny_read` rules** — emitted *after* the broad allows, so a narrower
-   deny wins inside an otherwise readable tree.
+6. **`deny_read` and `deny_write` rules** — emitted *after* the broad allows,
+   so narrower denies win inside an otherwise readable/writable tree (e.g.,
+   credential files for reads, repo-level `opencode.json(c)`/`.opencode` for
+   writes).
 7. Exec containment: `(deny process-exec*)` under the private temp and the
    synthetic home's cache-ish subdirs (`.cache .npm go
    .cargo/registry .cargo/git`) — blocks direct binary planting; design.md
