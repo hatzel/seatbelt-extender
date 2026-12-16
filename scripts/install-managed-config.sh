@@ -39,8 +39,10 @@ Optional environment overrides:
   SBX_REAL_SHELL   Shell under sbx (default: /bin/sh)
 
 This script never overwrites an existing managed opencode.json(c). If one is
-present, merge the example manually. The default policy denies unapproved
-plugins, MCP servers, and skills; add your own exceptions before installation.
+present, merge the example manually. The installed managed file contains only
+the non-overridable security floor; put workflow permissions and MCP/skill/
+plugin policies in ~/.config/opencode/opencode.jsonc (see
+plugin/examples/user-opencode.jsonc).
 EOF
 }
 
@@ -216,6 +218,8 @@ Per-user state (OpenCode expands {env:HOME}):
   $state_dir
 
 OpenCode reloads configuration automatically; use /reload in the TUI to force
-one. The installed policy denies unapproved plugins, MCP servers, and skills.
+one. The installed managed file sets only the non-overridable security floor;
+configure your workflow permissions and MCP/skill/plugin policies in
+~/.config/opencode/opencode.jsonc (see plugin/examples/user-opencode.jsonc).
 No global npm package or OpenCode plugin CLI installation was performed.
 EOF

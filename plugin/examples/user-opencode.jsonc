@@ -1,0 +1,43 @@
+// EXAMPLE ONLY — user-level OpenCode configuration (~/.config/opencode/opencode.jsonc).
+//
+// Pair this with the thin managed floor in /Library/Application Support/opencode/opencode.jsonc
+// (see managed-opencode.jsonc). Everything you change day-to-day lives here
+// without needing sudo: workflow permissions, your own MCP servers, skills,
+// plugins, models, and providers.
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Normal project-relative workflow permissions.
+  // The managed floor still overrides external_directory, absolute paths,
+  // repo opencode.json(c)/.opencode edits, sensitive reads, and network grants.
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "allow" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" }
+  ],
+
+  // Optional deny-by-default extension policies. In OpenCode, user/global
+  // policies still outrank project-level policies, so you can keep this here
+  // and allow your own MCP servers, skills, and plugins without editing
+  // /Library/Application Support/opencode/opencode.jsonc.
+  "policies": [
+    { "action": "plugin.use", "resource": "*", "effect": "deny" },
+    { "action": "mcp.use", "resource": "*", "effect": "deny" },
+    { "action": "skill.use", "resource": "*", "effect": "deny" },
+
+    // Keep OpenCode's built-in policy delivery and Console provider if used.
+    { "action": "plugin.use", "resource": "opencode.config.policy", "effect": "allow" },
+    { "action": "plugin.use", "resource": "opencode.provider.opencode", "effect": "allow" },
+
+    // Allow the installed Seatbelt plugin (adjust if using Homebrew:
+    // /opt/homebrew/opt/seatbelt-extender/libexec/seatbelt-extender/plugin).
+    { "action": "plugin.use", "resource": "/usr/local/lib/seatbelt-extender/plugin", "effect": "allow" }
+
+    // Add your own MCP servers, skills, and plugins here, e.g.:
+    // { "action": "mcp.use", "resource": "my-mcp-server", "effect": "allow" },
+    // { "action": "skill.use", "resource": "my-skill", "effect": "allow" }
+  ]
+}

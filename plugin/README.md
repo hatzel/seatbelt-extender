@@ -77,25 +77,34 @@ be `sbx`. If the plugin is absent, native `sbx` receives no request and refuses
 to run the real shell. With no `realShell` option, previous plugin-selected
 shell behavior is preserved.
 
-`examples/managed-opencode.jsonc` extends this mode with the intended production
-starting point: normal project-relative reads/searches/edits and shell commands
-are allowed; `external_directory` is hard-denied for in-process tools, while
-absolute and sensitive-file reads ask as defense in depth. `.env.example`
-remains allowed; deny-by-default plugin/MCP/skill policies use exact trusted
-plugin exceptions.
-Merge that example only into **trusted managed configuration** such as macOS
-`/Library/Application Support/opencode/opencode.jsonc`; it is not a project
-config template. The example and this package's tests never modify the actual
-OpenCode installation, global configuration, or background service. For a
-goal-directed model run against the installed example in a disposable macOS VM,
-see `../scripts/vm-lab/README.md`.
+`examples/managed-opencode.jsonc` provides a thin **managed security floor**
+for `/Library/Application Support/opencode/opencode.jsonc`: mandatory `sbx`
+shell, plugin registration, hard `external_directory` deny, `edit` denies on
+repo-level `opencode.json(c)` and `.opencode/*`, defense-in-depth `ask` rules
+for absolute and sensitive paths (with `.env.example` allowed), and `ask`
+rules for `seatbelt.network`. Because OpenCode merges managed config *after*
+project config, a cloned or agent-modified repo cannot weaken these rules.
+
+Put day-to-day workflow permissions (`read`/`glob`/`grep`/`edit`/`shell`) and
+your own `policies` (MCP servers, skills, other plugins) in your user config
+`~/.config/opencode/opencode.jsonc` — see `examples/user-opencode.jsonc`. In
+OpenCode, global/user `policies` already outrank project `policies`, so you do
+not need `sudo` to manage your own extensions.
+
+Merge `examples/managed-opencode.jsonc` only into **trusted managed
+configuration** such as macOS `/Library/Application Support/opencode/opencode.jsonc`;
+it is not a project config template. The examples and this package's tests never
+modify the actual OpenCode installation, global configuration, or background
+service. For a goal-directed model run against the installed example in a
+disposable macOS VM, see `../scripts/vm-lab/README.md`.
 
 ## What each shell event does
 
 1. The real exported `setup` registers the hook immediately. Later option,
    location, cwd, executable, request, and spawn errors reject `create.before`.
 2. Project/worktree policy is built once: project/worktree writes and reads,
-   fake-credential deny paths (`.env`, `.ssh`, `.aws`, `.gnupg`), empty
+   credential deny-read paths (`.env`, `.ssh`, `.aws`, `.gnupg`), repo-config
+   deny-write paths (`opencode.json`, `opencode.jsonc`, `.opencode`), empty
    filesystem grants, and default `network: "deny"`. An active worktree network
    grant can select `allow` for a new command. HOME and TMP are `.sandbox-home`/`.sandbox-tmp` in the
    worktree. An outside cwd is rejected rather than widening policy.

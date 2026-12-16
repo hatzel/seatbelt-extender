@@ -165,5 +165,7 @@ Per-user state (OpenCode expands {env:HOME}):
   $state_dir
 
 OpenCode reloads configuration automatically; use /reload in the TUI to force
-one. The installed policy denies unapproved plugins, MCP servers, and skills.
+one. The installed managed file sets only the non-overridable security floor;
+configure your workflow permissions and MCP/skill/plugin policies in
+~/.config/opencode/opencode.jsonc (see plugin/examples/user-opencode.jsonc).
 EOF

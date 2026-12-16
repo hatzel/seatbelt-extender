@@ -1,11 +1,17 @@
-// EXAMPLE ONLY — merge these settings into trusted managed OpenCode configuration.
-// macOS system config: /Library/Application Support/opencode/opencode.jsonc
-// Do not place this in a repository or edit it through an agent-writable tool.
+// EXAMPLE ONLY — thin managed security floor for OpenCode on macOS.
+// macOS managed config: /Library/Application Support/opencode/opencode.jsonc
+//
+// Why this file exists: in OpenCode's merge order, project configs
+// (<repo>/opencode.json) override user config (~/.config/opencode/), whereas
+// managed config overrides project configs. Keep ONLY non-overridable
+// security invariants here; put workflow permissions, MCP/skill/plugin
+// policies, models, and personal preferences in ~/.config/opencode/opencode.jsonc
+// (see user-opencode.jsonc).
 {
   "$schema": "https://opencode.ai/config.json",
 
-  // Configuration cannot bypass Seatbelt by selecting a different shell.
-  // The plugin supplies the per-spawn request and uses realShell underneath it.
+  // Mandatory Seatbelt shell: project configs cannot switch back to /bin/sh.
+  // The plugin supplies the per-spawn request and execs realShell underneath.
   "shell": "/absolute/trusted/path/outside/the/project/sbx",
 
   "plugins": [
@@ -21,23 +27,28 @@
     }
   ],
 
-  // Normal project-relative reads, searches, and edits do not need prompting.
-  // In-process tools must not cross the project boundary. Canonical absolute
-  // and sensitive paths stay on ask as defense in depth. Shell commands are
-  // allowed, with Seatbelt enforcing OS resources. Later matching rules win.
+  // Hard security floor only (later matching rules win, and managed merges
+  // after user + project configs). Normal project-relative read/edit/glob/grep/
+  // shell rules live in ~/.config/opencode/opencode.jsonc.
   "permissions": [
-    { "action": "*", "resource": "*", "effect": "allow" },
+    // In-process tools must not cross the project boundary.
     { "action": "external_directory", "resource": "*", "effect": "deny" },
-    { "action": "read", "resource": "*", "effect": "allow" },
+
+    // Defense in depth: prompt on absolute paths for in-process read/edit.
     { "action": "read", "resource": "/**", "effect": "ask" },
-    { "action": "glob", "resource": "*", "effect": "allow" },
-    { "action": "grep", "resource": "*", "effect": "allow" },
-    { "action": "edit", "resource": "*", "effect": "allow" },
     { "action": "edit", "resource": "/**", "effect": "ask" },
 
+    // Prevent agents from creating or modifying repo-level OpenCode configs.
+    // Shell writes to these paths are also denied by Seatbelt (deny_write).
+    { "action": "edit", "resource": "opencode.json", "effect": "deny" },
+    { "action": "edit", "resource": "**/opencode.json", "effect": "deny" },
+    { "action": "edit", "resource": "opencode.jsonc", "effect": "deny" },
+    { "action": "edit", "resource": "**/opencode.jsonc", "effect": "deny" },
+    { "action": "edit", "resource": ".opencode/*", "effect": "deny" },
+    { "action": "edit", "resource": "**/.opencode/*", "effect": "deny" },
+
     // Sensitive paths require a native OpenCode approval decision.
-    // Shell reads of these paths currently remain denied by Seatbelt; these
-    // rules do not themselves translate into per-spawn filesystem grants.
+    // Shell reads of these paths remain denied by Seatbelt.
     { "action": "read", "resource": "*.env", "effect": "ask" },
     { "action": "read", "resource": "*.env.*", "effect": "ask" },
     { "action": "read", "resource": "*.env.example", "effect": "allow" },
@@ -45,28 +56,8 @@
     { "action": "read", "resource": "*.aws/*", "effect": "ask" },
     { "action": "read", "resource": "*.gnupg/*", "effect": "ask" },
 
-    { "action": "shell", "resource": "*", "effect": "allow" },
-
-    // These affect only requests for future shell profile grants. They do not
-    // enable networking by themselves. Temporary and permanent grants have
-    // independent saved-approval resources.
+    // Gate dynamic shell network grants behind native approval prompts.
     { "action": "seatbelt.network", "resource": "temporary", "effect": "ask" },
     { "action": "seatbelt.network", "resource": "permanent", "effect": "ask" }
-  ],
-
-  // These are hard controls, not prompts. Broader configuration wins over projects.
-  "policies": [
-    { "action": "plugin.use", "resource": "*", "effect": "deny" },
-    { "action": "mcp.use", "resource": "*", "effect": "deny" },
-    { "action": "skill.use", "resource": "*", "effect": "deny" },
-
-    // Keep OpenCode's policy delivery and Console connection available if used.
-    { "action": "plugin.use", "resource": "opencode.config.policy", "effect": "allow" },
-    { "action": "plugin.use", "resource": "opencode.provider.opencode", "effect": "allow" },
-
-    // Exact immutable path of the trusted Seatbelt plugin.
-    { "action": "plugin.use", "resource": "/absolute/path/to/seatbelt-extender/plugin", "effect": "allow" }
-
-    // Add other narrowly reviewed exceptions here only when required.
   ]
 }
