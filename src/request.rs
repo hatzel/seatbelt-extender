@@ -37,6 +37,7 @@ pub struct Request {
     pub extra_read: Vec<Rule>,
     pub extra_write: Vec<Rule>,
     pub deny_read: Vec<Rule>,
+    pub deny_write: Vec<Rule>,
     pub grants: Vec<Grant>,
     pub network: Network,
 }
@@ -66,6 +67,7 @@ const KNOWN_KEYS: &[&str] = &[
     "extra_read",
     "extra_write",
     "deny_read",
+    "deny_write",
     "grants",
     "network",
 ];
@@ -109,6 +111,7 @@ fn from_value(v: &Value) -> Result<Request, String> {
     let extra_read = rules(obj, "extra_read")?;
     let extra_write = rules(obj, "extra_write")?;
     let deny_read = rules(obj, "deny_read")?;
+    let deny_write = rules(obj, "deny_write")?;
     let grants = grants(obj, "grants")?;
     let network = match obj.get("network") {
         None => Network::Deny,
@@ -133,6 +136,7 @@ fn from_value(v: &Value) -> Result<Request, String> {
         extra_read,
         extra_write,
         deny_read,
+        deny_write,
         grants,
         network,
     })
@@ -341,6 +345,7 @@ mod tests {
                 "extra_read":["/opt/tooling",{"path":"/etc/hosts","match":"literal"}],
                 "extra_write":["/var/log/mytool"],
                 "deny_read":["/Users/u/.ssh",{"path":"/ws/proj/.env","match":"subpath"}],
+                "deny_write":["/ws/proj/.opencode",{"path":"/ws/proj/opencode.json","match":"literal"}],
                 "grants":[{"path":"/Users/u/zshrc","mode":"read"},{"path":"/tmp/x","mode":"read-write"}],
                 "network":"allow"}"#,
         )
@@ -349,6 +354,8 @@ mod tests {
         assert_eq!(r.extra_read.len(), 2);
         assert!(r.extra_read[1].literal);
         assert_eq!(r.deny_read.len(), 2);
+        assert_eq!(r.deny_write.len(), 2);
+        assert!(r.deny_write[1].literal);
         assert_eq!(r.grants.len(), 2);
         assert!(r.grants[1].read_write);
         assert_eq!(r.network, Network::Allow);
@@ -372,6 +379,10 @@ mod tests {
         .is_err());
         assert!(parse(
             r#"{"version":1,"project_root":"/w","deny_read":[{"path":"/x","match":"glob"}]}"#
+        )
+        .is_err());
+        assert!(parse(
+            r#"{"version":1,"project_root":"/w","deny_write":[{"path":"/x","match":"glob"}]}"#
         )
         .is_err());
     }

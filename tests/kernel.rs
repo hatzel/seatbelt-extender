@@ -1603,3 +1603,90 @@ fn profile_never_covers_real_home() {
     // the synthetic home/temp are inside the project, never the real home
     assert!(!text.contains(&format!("(subpath \"{}\")", real_home)));
 }
+
+/// Explicit deny_write blocks writes inside the otherwise writable project
+/// tree while preserving reads, and an explicit read-write grant overrides it.
+#[test]
+fn denied_writes_inside_project_fail() {
+    let fx = Fixtures::new("denywrite");
+    let helper = fx.install_helper();
+    let cfg = fx.file(&["project", "opencode.json"], "{}\n");
+    let cfgc = fx.project.join("opencode.jsonc");
+    let dot_dir = fx.project.join(".opencode");
+    std::fs::create_dir_all(&dot_dir).unwrap();
+    let dot_file = dot_dir.join("evil.ts");
+
+    let req = fx.root.join("req-deny-write.json");
+    let body = format!(
+        r#"{{"version":1,
+  "project_root":{},
+  "deny_write":[
+    {{"path":{},"match":"literal"}},
+    {{"path":{},"match":"literal"}},
+    {}
+  ],
+  "network":"deny"}}"#,
+        jstr(&fx.project.to_string_lossy()),
+        jstr(&cfg.to_string_lossy()),
+        jstr(&cfgc.to_string_lossy()),
+        jstr(&dot_dir.to_string_lossy()),
+    );
+    std::fs::write(&req, body).unwrap();
+
+    // Reading existing protected config still works.
+    let out = child_op(&req, &helper, "fs-read", &cfg);
+    assert_eq!(
+        code(&out),
+        0,
+        "expected read to succeed: {}",
+        stdout_s(&out)
+    );
+
+    // Overwriting existing protected literal, creating missing protected literal,
+    // and creating inside protected subpath all fail with EPERM (exit 10).
+    for target in [&cfg, &cfgc, &dot_file] {
+        let out = child_op(&req, &helper, "fs-write", target);
+        assert_eq!(
+            code(&out),
+            10,
+            "expected EPERM writing {:?}; got stdout={} stderr={}",
+            target,
+            stdout_s(&out),
+            stderr_s(&out)
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "{}\n");
+    assert!(!cfgc.exists());
+    assert!(!dot_file.exists());
+
+    // Normal sibling files inside the project remain writable.
+    let ok = fx.project.join("normal.txt");
+    let out = child_op(&req, &helper, "fs-write", &ok);
+    assert_eq!(
+        code(&out),
+        0,
+        "expected normal write to succeed: {}",
+        stdout_s(&out)
+    );
+
+    // Explicit read-write grant overrides deny_write.
+    let grant_req = fx.root.join("req-deny-write-grant.json");
+    let grant_body = format!(
+        r#"{{"version":1,
+  "project_root":{},
+  "deny_write":[{{"path":{},"match":"literal"}}],
+  "grants":[{{"path":{},"mode":"read-write"}}],
+  "network":"deny"}}"#,
+        jstr(&fx.project.to_string_lossy()),
+        jstr(&cfg.to_string_lossy()),
+        jstr(&cfg.to_string_lossy()),
+    );
+    std::fs::write(&grant_req, grant_body).unwrap();
+    let out = child_op(&grant_req, &helper, "fs-write", &cfg);
+    assert_eq!(
+        code(&out),
+        0,
+        "expected read-write grant to override deny_write: {}",
+        stdout_s(&out)
+    );
+}

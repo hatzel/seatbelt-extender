@@ -15,6 +15,7 @@ export interface SbxRequest {
   readonly extra_read: readonly PathRule[]
   readonly extra_write: readonly PathRule[]
   readonly deny_read: readonly PathRule[]
+  readonly deny_write: readonly PathRule[]
   readonly grants: readonly Grant[]
   readonly network: "deny" | "allow"
 }
@@ -26,6 +27,7 @@ export interface ProjectPolicy {
   readonly extraRead: readonly PathRule[]
   readonly extraWrite: readonly PathRule[]
   readonly denyRead: readonly PathRule[]
+  readonly denyWrite: readonly PathRule[]
   readonly grants: readonly Grant[]
   readonly network: "deny"
   /** Excludes only per-command workdir. Any static policy/grant change changes this. */
@@ -47,6 +49,11 @@ export function buildProjectPolicy(roots: ProjectRoots): ProjectPolicy {
     child(root, ".aws"),
     child(root, ".gnupg"),
   ])
+  const denyWrite: PathRule[] = rootsToProtect.flatMap((root) => [
+    { path: child(root, "opencode.json"), match: "literal" as const },
+    { path: child(root, "opencode.jsonc"), match: "literal" as const },
+    child(root, ".opencode"),
+  ])
   const grants: Grant[] = []
   const network = "deny" as const
   const fingerprint = createHash("sha256")
@@ -60,6 +67,7 @@ export function buildProjectPolicy(roots: ProjectRoots): ProjectPolicy {
         extra_read: extra,
         extra_write: extra,
         deny_read: denyRead,
+        deny_write: denyWrite,
         grants,
         network,
       }),
@@ -73,6 +81,7 @@ export function buildProjectPolicy(roots: ProjectRoots): ProjectPolicy {
     extraRead: [...extra],
     extraWrite: [...extra],
     denyRead,
+    denyWrite,
     grants,
     network,
     fingerprint,
@@ -108,6 +117,7 @@ export function requestForDirectory(
     extra_read: [...policy.extraRead],
     extra_write: [...policy.extraWrite],
     deny_read: [...policy.denyRead],
+    deny_write: [...policy.denyWrite],
     grants: [...policy.grants],
     network,
   }

@@ -181,6 +181,13 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
         push_rule(&mut deny_sub, &mut deny_lit, r);
     }
 
+    // --- deny-write (protected project files such as opencode config) -------
+    let mut deny_write_sub: Vec<String> = Vec::new();
+    let mut deny_write_lit: Vec<String> = Vec::new();
+    for r in &req.deny_write {
+        push_rule(&mut deny_write_sub, &mut deny_write_lit, r);
+    }
+
     // --- grants (emitted last: last-match-wins, so grants override denies) ---
     let mut grant_read_sub: Vec<String> = Vec::new();
     let mut grant_read_lit: Vec<String> = Vec::new();
@@ -235,7 +242,7 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
     out.push_str("; composed per-spawn by sbx (seatbelt-extender). Deny-by-default.\n");
     out.push_str("; Rule evaluation on this host: LAST matching rule wins; emits in\n");
     out.push_str(
-        "; that order: baseline -> writes -> reads -> deny-read -> exec-deny -> grants.\n",
+        "; that order: baseline -> writes -> reads -> deny-read -> deny-write -> exec-deny -> grants.\n",
     );
     out.push_str("(deny default)\n\n");
 
@@ -304,6 +311,12 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
         out.push('\n');
     }
 
+    if !deny_write_sub.is_empty() || !deny_write_lit.is_empty() {
+        out.push_str("; --- explicit deny-write (after broad allows so these win) ---------\n");
+        out.push_str(&deny_file_write(&deny_write_sub, &deny_write_lit));
+        out.push('\n');
+    }
+
     out.push_str("; --- exec containment under temp/cache paths -----------------------\n");
     out.push_str(&format!(
         "(deny process-exec* {})\n",
@@ -361,6 +374,14 @@ fn allow_file_write(sub: &[String], lit: &[String]) -> String {
 fn deny_file_read(sub: &[String], lit: &[String]) -> String {
     format!(
         "(deny file-read* {}{})\n",
+        joined("(literal ", ")", lit),
+        joined("(subpath ", ")", sub),
+    )
+}
+
+fn deny_file_write(sub: &[String], lit: &[String]) -> String {
+    format!(
+        "(deny file-write* {}{})\n",
         joined("(literal ", ")", lit),
         joined("(subpath ", ")", sub),
     )
@@ -453,6 +474,23 @@ mod tests {
         assert!(text.rfind("(allow file-read*").unwrap() > deny);
         assert!(text.contains("grants: emitted last"));
         let _ = grant;
+    }
+
+    #[test]
+    fn section_order_deny_write_after_broad_write_and_before_grants() {
+        let text = compose_opts(
+            &req(
+                r#"{"version":1,"project_root":"/ws/proj","deny_write":[{"path":"/ws/proj/opencode.json","match":"literal"},"/ws/proj/.opencode"],"grants":[{"path":"/ws/proj/opencode.json","mode":"read-write"}]}"#,
+            ),
+            true,
+        );
+        let broad_write = text.find("(allow file-write*").unwrap();
+        let deny_write = text.find("(deny file-write*").unwrap();
+        let grant_write = text.rfind("(allow file-write*").unwrap();
+        assert!(broad_write < deny_write);
+        assert!(deny_write < grant_write);
+        assert!(text.contains("(literal \"/ws/proj/opencode.json\")"));
+        assert!(text.contains("(subpath \"/ws/proj/.opencode\")"));
     }
 
     #[test]

@@ -12,6 +12,14 @@ requested command, so every descendant inherits the sandbox. It supports both
 an explicit request/argv CLI and the shell-replacement interface used by the
 OpenCode V2 plugin in `plugin/`.
 
+> **Security warning:** Running LLM-generated code means executing untrusted
+> code on your machine. If you run it manually outside the sandbox, these
+> protections do not apply. This is **best-effort sandboxing**, not a hardened
+> security boundary. Configuration mistakes and uncovered execution paths can
+> easily let a model escape the intended containment. If you need true safety
+> for an untrusted model or repository, **use a disposable VM** rather than
+> relying on this harness alone. See [Special risks](#special-risks).
+
 The currently implemented integration contains **shell commands only**. See
 `plugin/README.md` for its trust configuration and the unguarded surfaces.
 
@@ -257,6 +265,55 @@ deliberately permissive profile so tests can prove the probe detects
 non-enforcement. Ordinary `cargo build`, `cargo build --release`, and `cargo
 test` do not honor either override: an inherited variable cannot make a
 production helper permissive or force it to fail.
+
+## Special risks
+
+These integration and configuration risks can give a model access outside the
+intended boundary without requiring a Seatbelt kernel escape:
+
+- **MCP servers with permissions.** MCP servers are launched or contacted by
+  OpenCode outside the managed shell's Seatbelt profile. Allowing an MCP server
+  can therefore give the model the filesystem, network, credentials, and other
+  host authority available to that server even when shell commands are
+  confined. Keep MCP servers disabled by default, audit the tools they
+  expose, and give them only narrowly scoped permissions and credentials.
+- **Tool and policy misconfiguration.** The shell hook does not contain
+  OpenCode's in-process file/web tools, other plugins, LSP processes, or
+  TUI-only shell paths. Overbroad `allow` rules, incorrect resource patterns,
+  or assumptions about configuration precedence can leave those paths open
+  even when shell confinement works. Keep security invariants in trusted
+  managed configuration, deny unnecessary extensions, and inspect OpenCode's
+  effective configuration rather than checking only one source file.
+- **Changes in OpenCode configuration logic.** An OpenCode update can change
+  configuration merge order, permission matching, plugin hooks, tool actions,
+  or process-launch paths. A previously safe configuration may then stop
+  expressing the intended policy. Pin and review versions; after every upgrade,
+  recheck the effective configuration and rerun the enforcement probe,
+  native/managed integration tests, and adversarial tests for the new paths.
+- **Local sockets and services when networking is allowed.** `network: "allow"`
+  and network grants permit unrestricted networking, including loopback—not
+  just Internet access. A confined command can connect to unsandboxed local
+  services and ask them to read files, write files, or execute operations with
+  their own host privileges. Unix-domain sockets can present the same confused-
+  deputy risk where their paths are accessible. Do not expose privileged local
+  control APIs to the sandbox, and keep networking denied unless it is needed.
+- **Overbroad paths, grants, and writable security files.** `extra_read` can
+  expose secrets, while `extra_write` and read-write grants can expose shared
+  caches, startup files, or scripts that unsandboxed programs later execute.
+  Per-spawn grants are emitted last and override earlier denies. Keep the
+  helper, plugin, policy, and request state outside every model-writable root,
+  and treat every writable path shared with the host as a potential
+  code-execution channel.
+- **Network-grant scope and lifetime.** Grants are shared by all sessions in
+  the same project/worktree, and a TTL is only an admission window: a process
+  admitted while networking was allowed retains that profile until it and its
+  descendants exit. Revoking or expiring a grant does not cut off that process.
+  See [Worktree-scoped network grants](network-grants.md).
+- **Mach/XPC services.** The native baseline allows broad `mach-lookup`, even
+  when networking is denied. Unsandboxed user or system services may therefore
+  perform operations on behalf of a confined process. Filesystem and network
+  rules do not remove this residual host attack surface; see
+  [Security assumptions and known limitations](#security-assumptions-and-known-limitations).
 
 ## Security assumptions and known limitations
 

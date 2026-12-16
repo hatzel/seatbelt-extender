@@ -69,6 +69,7 @@ function loadRequest(requestPath) {
     "extra_read",
     "extra_write",
     "deny_read",
+    "deny_write",
     "grants",
     "network",
   ])
@@ -82,7 +83,7 @@ function loadRequest(requestPath) {
   if (request.home === request.project_root || request.temp_dir === request.project_root || request.home === request.temp_dir) {
     fail("home/temp_dir collision")
   }
-  for (const key of ["extra_read", "extra_write", "deny_read"]) {
+  for (const key of ["extra_read", "extra_write", "deny_read", "deny_write"]) {
     if (!Array.isArray(request[key]) || !request[key].every(validRule)) fail(`${key} contains an invalid rule`)
   }
   if (

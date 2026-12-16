@@ -73,6 +73,14 @@ test("policy serializes exactly to the Rust v1 schema and escapes unusual paths"
       `${worktreeRoot}/.aws`,
       `${worktreeRoot}/.gnupg`,
     ],
+    deny_write: [
+      { path: `${projectRoot}/opencode.json`, match: "literal" },
+      { path: `${projectRoot}/opencode.jsonc`, match: "literal" },
+      `${projectRoot}/.opencode`,
+      { path: `${worktreeRoot}/opencode.json`, match: "literal" },
+      { path: `${worktreeRoot}/opencode.jsonc`, match: "literal" },
+      `${worktreeRoot}/.opencode`,
+    ],
     grants: [],
     network: "deny",
   })
@@ -101,5 +109,10 @@ test("same-root worktree does not duplicate broad rules", () => {
     "/work/project/.ssh",
     "/work/project/.aws",
     "/work/project/.gnupg",
+  ])
+  assert.deepEqual(request.deny_write, [
+    { path: "/work/project/opencode.json", match: "literal" },
+    { path: "/work/project/opencode.jsonc", match: "literal" },
+    "/work/project/.opencode",
   ])
 })
