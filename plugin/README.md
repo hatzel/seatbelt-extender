@@ -30,6 +30,10 @@ Install dependencies in this directory (`npm ci --ignore-scripts`). Add the
         "binary": "/absolute/trusted/path/outside/the/project/sbx",
         "stateDir": "/absolute/private/state/outside/the/project",
 
+        // Optional; keeps synthetic HOME/TMP outside the repo (per-worktree
+        // subdirectories under cacheDir). Must not overlap stateDir or project roots.
+        "cacheDir": "/absolute/private/cache/outside/the/project",
+
         // Optional; defaults 10_000 and 3_600_000 respectively.
         "probeTimeoutMs": 10000,
         "requestTtlMs": 3600000
@@ -166,6 +170,30 @@ while a grant is active keeps its immutable Seatbelt profile until that process
 and all descendants exit. Expiry or revocation affects only later shell profile
 composition. Grants are unrestricted egress, not host/domain allowlists, and do
 not cover OpenCode's unsandboxed web, MCP, LSP, or other non-shell surfaces.
+
+## Worktree filesystem grants
+
+The plugin also registers three model-callable tools for per-worktree
+filesystem exceptions:
+
+- `seatbelt_request_filesystem_access({ path, mode, lifetime, reason? })`
+  requests Seatbelt `read` or `read-write` access to a specific absolute file
+  or directory for **new shell commands in the canonical project/worktree
+  policy namespace**. Tool descriptions instruct agents to request the least
+  privilege needed (single file over directory, `read` over `read-write`, short
+  `ttl` over `forever`).
+- `seatbelt_filesystem_access_status({})` lists active and expired, non-revoked
+  filesystem grants for that worktree.
+- `seatbelt_revoke_filesystem_access({ "grantID": "..." })` revokes a grant for
+  subsequent shell commands.
+
+Every request canonicalizes the path, rejects `read-write` grants covering real
+`HOME`, `stateDir`, or `sbx`, and calls OpenCode's native `permission.assert`
+with action `seatbelt.filesystem` and resource
+`<mode>:<temporary|permanent>:<canonicalPath>`. Add
+`{ "action": "seatbelt.filesystem", "resource": "*", "effect": "ask" }` in
+managed configuration (see `examples/managed-opencode.jsonc`). Records persist
+per-worktree in `ctx.storage` and fail closed on corruption.
 
 ### Architectural containment limit
 

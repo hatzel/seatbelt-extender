@@ -1,11 +1,22 @@
+import { mkdir, realpath } from "node:fs/promises"
+import path from "node:path"
 import type { StorageDomain } from "@opencode/plugin/promise/storage"
+import { prepareSandboxCache } from "./cache.js"
+import { FilesystemGrantBroker } from "./fs-grants.js"
+import type { FilesystemGrantMode, FilesystemGrantSource, FilesystemLifetime } from "./fs-grants.js"
 import { NativeHelper } from "./native.js"
 import { NetworkGrantBroker } from "./network-grants.js"
 import type { NetworkGrantSource, NetworkLifetime } from "./network-grants.js"
 import { parseOptions } from "./options.js"
 import type { PluginOptions } from "./options.js"
-import { assertOutsideRoots, canonicalExecutable, commandCwd, projectRoots } from "./paths.js"
-import { buildProjectPolicy, effectivePolicyFingerprint, requestForDirectory, stateNamespace } from "./policy.js"
+import { assertOutsideRoots, assertRequestPath, canonicalExecutable, commandCwd, projectRoots } from "./paths.js"
+import {
+  buildProjectPolicy,
+  effectivePolicyFingerprint,
+  requestForDirectory,
+  stateNamespace,
+  worktreeNamespace,
+} from "./policy.js"
 import type { ProjectPolicy } from "./policy.js"
 import { RequestStore } from "./request-store.js"
 import type { PluginLocation, ShellCreateBefore } from "./types.js"
@@ -32,6 +43,7 @@ export class ShellContainment {
   private readonly options: PluginOptions
   private readonly mandatoryRealShell: string | undefined
   private readonly networkGrants: NetworkGrantBroker
+  private readonly filesystemGrants: FilesystemGrantBroker
   private readonly probes = new Map<string, Promise<void>>()
 
   private constructor(
@@ -40,6 +52,7 @@ export class ShellContainment {
     requests: RequestStore,
     options: PluginOptions,
     networkGrants: NetworkGrantBroker,
+    filesystemGrants: FilesystemGrantBroker,
     mandatoryRealShell?: string,
   ) {
     this.policy = policy
@@ -47,6 +60,7 @@ export class ShellContainment {
     this.requests = requests
     this.options = options
     this.networkGrants = networkGrants
+    this.filesystemGrants = filesystemGrants
     this.mandatoryRealShell = mandatoryRealShell
   }
 
@@ -57,7 +71,6 @@ export class ShellContainment {
   ): Promise<ShellContainment> {
     const options = parseOptions(rawOptions)
     const roots = await projectRoots(location)
-    const policy = buildProjectPolicy(roots)
     const helper = await NativeHelper.create(options.binary, options.probeTimeoutMs)
     assertOutsideRoots(helper.binary, roots, "sbx binary")
     const mandatoryRealShell =
@@ -65,11 +78,29 @@ export class ShellContainment {
     if (mandatoryRealShell === helper.binary) {
       throw new Error("seatbelt-extender: configured real shell must not be the sbx helper")
     }
+    let sandboxDirs
+    if (options.cacheDir !== undefined) {
+      await mkdir(options.stateDir, { recursive: true, mode: 0o700 })
+      const canonicalStateRoot = assertRequestPath(await realpath(options.stateDir), "canonical stateDir")
+      sandboxDirs = await prepareSandboxCache(options.cacheDir, worktreeNamespace(roots), roots, canonicalStateRoot)
+    }
+    const policy = buildProjectPolicy(roots, sandboxDirs)
     const requests = await RequestStore.open(options.stateDir, stateNamespace(policy), options.requestTtlMs)
     assertOutsideRoots(requests.directory, roots, "request state")
+    const stateRoot = path.posix.dirname(requests.directory)
     const networkGrants = await NetworkGrantBroker.open(storage, roots)
     if (networkGrants.problem !== undefined) console.error(networkGrants.problem)
-    return new ShellContainment(policy, helper, requests, options, networkGrants, mandatoryRealShell)
+    const filesystemGrants = await FilesystemGrantBroker.open(storage, roots, [helper.binary, stateRoot])
+    if (filesystemGrants.problem !== undefined) console.error(filesystemGrants.problem)
+    return new ShellContainment(
+      policy,
+      helper,
+      requests,
+      options,
+      networkGrants,
+      filesystemGrants,
+      mandatoryRealShell,
+    )
   }
 
   requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource) {
@@ -82,6 +113,28 @@ export class ShellContainment {
 
   revokeNetworkAccess(grantID: string) {
     return this.networkGrants.revoke(grantID)
+  }
+
+  resolveFilesystemGrantPath(requestedPath: string, mode: FilesystemGrantMode) {
+    return this.filesystemGrants.resolveAndValidatePath(requestedPath, mode)
+  }
+
+  requestFilesystemAccess(
+    canonicalPath: string,
+    mode: FilesystemGrantMode,
+    lifetime: FilesystemLifetime,
+    source: FilesystemGrantSource,
+    reason?: string,
+  ) {
+    return this.filesystemGrants.request(canonicalPath, mode, lifetime, source, reason)
+  }
+
+  filesystemAccessStatus() {
+    return this.filesystemGrants.status()
+  }
+
+  revokeFilesystemAccess(grantID: string) {
+    return this.filesystemGrants.revoke(grantID)
   }
 
   async beforeShell(event: ShellCreateBefore): Promise<void> {
@@ -103,12 +156,13 @@ export class ShellContainment {
     }
 
     const network = this.networkGrants.networkMode()
-    const request = requestForDirectory(this.policy, cwd, network)
+    const grants = this.filesystemGrants.activeGrants()
+    const request = requestForDirectory(this.policy, cwd, network, grants)
     const retainForMs = Math.max(this.options.requestTtlMs, event.timeout + 60_000)
     const pending = await this.requests.create(request, retainForMs)
     try {
       const version = await this.helper.version()
-      const policyFingerprint = effectivePolicyFingerprint(this.policy, network)
+      const policyFingerprint = effectivePolicyFingerprint(this.policy, network, grants)
       await this.ensureProbed(`${policyFingerprint}:${version}`, pending.path)
 
       // Commit only after every fallible step. OpenCode must treat a hook throw as blocking creation.

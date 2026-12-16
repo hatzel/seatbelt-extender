@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { ShellContainment } from "./containment.js"
-import { registerNetworkTools } from "./network-tools.js"
+import { addFilesystemTools } from "./fs-tools.js"
+import { addNetworkTools } from "./network-tools.js"
 
 export default Plugin.define({
   id: "seatbelt-extender.shell-spike",
@@ -28,7 +29,11 @@ export default Plugin.define({
       const containment = await initialize()
       await containment.beforeShell(event)
     })
-    const tools = await registerNetworkTools(ctx, initialize)
+    const tools = await ctx.tool.transform((editor) => {
+      editor.namespace({ name: "seatbelt", description: "Worktree-scoped Seatbelt network and filesystem grants" })
+      addNetworkTools(editor, ctx, initialize)
+      addFilesystemTools(editor, ctx, initialize)
+    })
 
     return async () => {
       await registration.dispose()

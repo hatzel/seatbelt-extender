@@ -20,6 +20,7 @@
       "options": {
         "binary": "/absolute/trusted/path/outside/the/project/sbx",
         "stateDir": "/absolute/private/state/outside/the/project",
+        "cacheDir": "/absolute/private/cache/outside/the/project",
         "realShell": "/bin/sh",
         "probeTimeoutMs": 10000,
         "requestTtlMs": 3600000
@@ -56,8 +57,9 @@
     { "action": "read", "resource": "*.aws/*", "effect": "ask" },
     { "action": "read", "resource": "*.gnupg/*", "effect": "ask" },
 
-    // Gate dynamic shell network grants behind native approval prompts.
+    // Gate dynamic shell network and filesystem grants behind native approval prompts.
     { "action": "seatbelt.network", "resource": "temporary", "effect": "ask" },
-    { "action": "seatbelt.network", "resource": "permanent", "effect": "ask" }
+    { "action": "seatbelt.network", "resource": "permanent", "effect": "ask" },
+    { "action": "seatbelt.filesystem", "resource": "*", "effect": "ask" }
   ]
 }

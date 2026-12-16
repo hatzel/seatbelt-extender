@@ -34,15 +34,31 @@ export interface ProjectPolicy {
   readonly fingerprint: string
 }
 
+export interface SandboxDirs {
+  readonly home: string
+  readonly tempDir: string
+}
+
 function child(root: string, name: string): string {
   return path.posix.join(root, name)
 }
 
-export function buildProjectPolicy(roots: ProjectRoots): ProjectPolicy {
+export function worktreeNamespace(roots: ProjectRoots): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        project_root: roots.projectRoot,
+        worktree_root: roots.worktreeRoot,
+      }),
+    )
+    .digest("hex")
+}
+
+export function buildProjectPolicy(roots: ProjectRoots, sandboxDirs?: SandboxDirs): ProjectPolicy {
   const rootsToProtect = roots.projectRoot === roots.worktreeRoot ? [roots.projectRoot] : [roots.projectRoot, roots.worktreeRoot]
   const extra = roots.projectRoot === roots.worktreeRoot ? [] : [roots.worktreeRoot]
-  const home = child(roots.worktreeRoot, ".sandbox-home")
-  const tempDir = child(roots.worktreeRoot, ".sandbox-tmp")
+  const home = sandboxDirs?.home ?? child(roots.worktreeRoot, ".sandbox-home")
+  const tempDir = sandboxDirs?.tempDir ?? child(roots.worktreeRoot, ".sandbox-tmp")
   const denyRead: PathRule[] = rootsToProtect.flatMap((root) => [
     { path: child(root, ".env"), match: "literal" as const },
     child(root, ".ssh"),
@@ -100,10 +116,24 @@ export function stateNamespace(policy: ProjectPolicy): string {
     .digest("hex")
 }
 
+function normalizeGrants(grants: readonly Grant[]): Grant[] {
+  const merged = new Map<string, "read" | "read-write">()
+  for (const grant of grants) {
+    const existing = merged.get(grant.path)
+    if (existing === undefined || grant.mode === "read-write") {
+      merged.set(grant.path, grant.mode)
+    }
+  }
+  return [...merged.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([grantPath, mode]) => ({ path: grantPath, mode }))
+}
+
 export function requestForDirectory(
   policy: ProjectPolicy,
   workdir: string,
   network: "deny" | "allow" = policy.network,
+  grants: readonly Grant[] = policy.grants,
 ): SbxRequest {
   if (!isWithin(policy.roots.projectRoot, workdir) && !isWithin(policy.roots.worktreeRoot, workdir)) {
     throw new Error(`seatbelt-extender: refusing request for out-of-project cwd ${workdir}`)
@@ -118,14 +148,18 @@ export function requestForDirectory(
     extra_write: [...policy.extraWrite],
     deny_read: [...policy.denyRead],
     deny_write: [...policy.denyWrite],
-    grants: [...policy.grants],
+    grants: normalizeGrants(grants),
     network,
   }
 }
 
 /** Probe identity for the effective profile, excluding only per-command cwd. */
-export function effectivePolicyFingerprint(policy: ProjectPolicy, network: "deny" | "allow"): string {
+export function effectivePolicyFingerprint(
+  policy: ProjectPolicy,
+  network: "deny" | "allow",
+  grants: readonly Grant[] = policy.grants,
+): string {
   return createHash("sha256")
-    .update(JSON.stringify({ static_policy: policy.fingerprint, network }))
+    .update(JSON.stringify({ static_policy: policy.fingerprint, network, grants: normalizeGrants(grants) }))
     .digest("hex")
 }

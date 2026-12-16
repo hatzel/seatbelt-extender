@@ -24,6 +24,7 @@ Options:
 
 Optional environment overrides (same meanings as the system installer):
   SBX_STATE_DIR   Default: {env:HOME}/.local/state/seatbelt-extender
+  SBX_CACHE_DIR   Default: {env:HOME}/.cache/seatbelt-extender
   SBX_REAL_SHELL Default: /bin/sh
 
 Development override:
@@ -71,6 +72,12 @@ else
   state_dir="$SBX_STATE_DIR"
 fi
 readonly state_dir
+if [[ -z "${SBX_CACHE_DIR+x}" ]]; then
+  cache_dir='{env:HOME}/.cache/seatbelt-extender'
+else
+  cache_dir="$SBX_CACHE_DIR"
+fi
+readonly cache_dir
 readonly real_shell="${SBX_REAL_SHELL:-/bin/sh}"
 
 if [[ ! -x "$binary" ]]; then
@@ -96,17 +103,18 @@ readonly rendered="$stage/opencode.jsonc"
 trap 'rm -rf "$stage"' EXIT
 chmod 700 "$stage"
 
-/usr/bin/python3 - "$example" "$rendered" "$binary" "$plugin_dir" "$state_dir" "$real_shell" <<'PY'
+/usr/bin/python3 - "$example" "$rendered" "$binary" "$plugin_dir" "$state_dir" "$cache_dir" "$real_shell" <<'PY'
 import os
 from pathlib import Path
 import sys
 
-source, output, binary, plugin, state, real_shell = sys.argv[1:]
+source, output, binary, plugin, state, cache, real_shell = sys.argv[1:]
 text = Path(source).read_text(encoding="utf-8")
 replacements = [
     ("/absolute/trusted/path/outside/the/project/sbx", binary),
     ("/absolute/path/to/seatbelt-extender/plugin", plugin),
     ("/absolute/private/state/outside/the/project", state),
+    ("/absolute/private/cache/outside/the/project", cache),
     ("/bin/sh", real_shell),
 ]
 for placeholder, value in replacements:
@@ -149,6 +157,16 @@ case "$state_dir" in
 esac
 mkdir -p "$state_dir_actual"
 chmod 700 "$state_dir_actual"
+case "$cache_dir" in
+  /*) cache_dir_actual="$cache_dir" ;;
+  \{env:HOME\}/*) cache_dir_actual="$HOME${cache_dir#\{env:HOME\}}" ;;
+  *)
+    echo "SBX_CACHE_DIR must be absolute or start with {env:HOME}/" >&2
+    exit 65
+    ;;
+esac
+mkdir -p "$cache_dir_actual"
+chmod 700 "$cache_dir_actual"
 
 "${sudo_cmd[@]}" install -d -m 0755 "$MANAGED_DIR"
 "${sudo_cmd[@]}" install -m 0644 "$rendered" "$TARGET_CONFIG"
@@ -161,8 +179,9 @@ Homebrew runtime selected by that configuration:
   $binary
   $plugin_dir/
 
-Per-user state (OpenCode expands {env:HOME}):
+Per-user state and sandbox cache (OpenCode expands {env:HOME}):
   $state_dir
+  $cache_dir
 
 OpenCode reloads configuration automatically; use /reload in the TUI to force
 one. The installed managed file sets only the non-overridable security floor;

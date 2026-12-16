@@ -69,70 +69,80 @@ const lifetimeSchema = {
   additionalProperties: false,
 } as const
 
+type ToolTransformEditor = Parameters<Parameters<PluginContext["tool"]["transform"]>[0]>[0]
+
+export function addNetworkTools(
+  editor: ToolTransformEditor,
+  ctx: Pick<PluginContext, "permission">,
+  initialize: () => Promise<NetworkToolRuntime>,
+): void {
+  editor.add({
+    name: "request_network_access",
+    description:
+      "Request unrestricted networking for new shell commands in this project worktree, for a bounded TTL or indefinitely. Commands already authorized keep their profile until they exit.",
+    input: lifetimeSchema,
+    options: { namespace: "seatbelt", codemode: true },
+    execute: async (input, context) => {
+      const lifetime = parseLifetime(input)
+      const resource = lifetime.type === "ttl" ? "temporary" : "permanent"
+      await ctx.permission.assert({
+        sessionID: context.sessionID,
+        agent: context.agent,
+        source: { type: "tool", messageID: context.messageID, id: context.id },
+        action: "seatbelt.network",
+        resources: [resource],
+        save: [resource],
+        metadata: {
+          scope: "project-worktree",
+          ...(lifetime.type === "ttl" ? { lifetimeSeconds: lifetime.seconds } : { lifetime: "indefinite" }),
+          semantics: "new-shell-admission-only-running-processes-keep-existing-profile",
+        },
+      })
+      const runtime = await initialize()
+      const grant = await runtime.requestNetworkAccess(lifetime, {
+        sessionID: context.sessionID,
+        agentID: context.agent,
+        messageID: context.messageID,
+        toolCallID: context.id,
+      })
+      return result({
+        grantID: grant.id,
+        scope: "project-worktree",
+        network: "allow-unrestricted",
+        issuedAt: grant.issuedAt,
+        expiresAt: grant.expiresAt,
+        note: "Applies only to newly authorized shell commands; running processes keep their existing profiles.",
+      })
+    },
+  })
+  editor.add({
+    name: "network_access_status",
+    description: "List active and expired, non-revoked network grants for this project worktree.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    options: { namespace: "seatbelt", codemode: true },
+    execute: async () => result({ grants: await (await initialize()).networkAccessStatus() }),
+  })
+  editor.add({
+    name: "revoke_network_access",
+    description:
+      "Revoke a network grant for this project worktree. Later shell commands are denied unless another grant applies; running processes are unchanged.",
+    input: {
+      type: "object",
+      properties: { grantID: { type: "string", minLength: 1 } },
+      required: ["grantID"],
+      additionalProperties: false,
+    },
+    options: { namespace: "seatbelt", codemode: true },
+    execute: async (input) => result(await (await initialize()).revokeNetworkAccess(parseGrantID(input))),
+  })
+}
+
 export async function registerNetworkTools(
   ctx: Pick<PluginContext, "tool" | "permission">,
   initialize: () => Promise<NetworkToolRuntime>,
 ) {
   return ctx.tool.transform((editor) => {
     editor.namespace({ name: "seatbelt", description: "Worktree-scoped Seatbelt network grants" })
-    editor.add({
-      name: "request_network_access",
-      description:
-        "Request unrestricted networking for new shell commands in this project worktree, for a bounded TTL or indefinitely. Commands already authorized keep their profile until they exit.",
-      input: lifetimeSchema,
-      options: { namespace: "seatbelt", codemode: true },
-      execute: async (input, context) => {
-        const lifetime = parseLifetime(input)
-        const resource = lifetime.type === "ttl" ? "temporary" : "permanent"
-        await ctx.permission.assert({
-          sessionID: context.sessionID,
-          agent: context.agent,
-          source: { type: "tool", messageID: context.messageID, id: context.id },
-          action: "seatbelt.network",
-          resources: [resource],
-          save: [resource],
-          metadata: {
-            scope: "project-worktree",
-            ...(lifetime.type === "ttl" ? { lifetimeSeconds: lifetime.seconds } : { lifetime: "indefinite" }),
-            semantics: "new-shell-admission-only-running-processes-keep-existing-profile",
-          },
-        })
-        const runtime = await initialize()
-        const grant = await runtime.requestNetworkAccess(lifetime, {
-          sessionID: context.sessionID,
-          agentID: context.agent,
-          messageID: context.messageID,
-          toolCallID: context.id,
-        })
-        return result({
-          grantID: grant.id,
-          scope: "project-worktree",
-          network: "allow-unrestricted",
-          issuedAt: grant.issuedAt,
-          expiresAt: grant.expiresAt,
-          note: "Applies only to newly authorized shell commands; running processes keep their existing profiles.",
-        })
-      },
-    })
-    editor.add({
-      name: "network_access_status",
-      description: "List active and expired, non-revoked network grants for this project worktree.",
-      input: { type: "object", properties: {}, additionalProperties: false },
-      options: { namespace: "seatbelt", codemode: true },
-      execute: async () => result({ grants: await (await initialize()).networkAccessStatus() }),
-    })
-    editor.add({
-      name: "revoke_network_access",
-      description:
-        "Revoke a network grant for this project worktree. Later shell commands are denied unless another grant applies; running processes are unchanged.",
-      input: {
-        type: "object",
-        properties: { grantID: { type: "string", minLength: 1 } },
-        required: ["grantID"],
-        additionalProperties: false,
-      },
-      options: { namespace: "seatbelt", codemode: true },
-      execute: async (input) => result(await (await initialize()).revokeNetworkAccess(parseGrantID(input))),
-    })
+    addNetworkTools(editor, ctx, initialize)
   })
 }

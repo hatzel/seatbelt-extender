@@ -3,12 +3,13 @@ import { assertRequestPath } from "./paths.js"
 export interface PluginOptions {
   readonly binary: string
   readonly stateDir: string
+  readonly cacheDir?: string
   readonly probeTimeoutMs: number
   readonly requestTtlMs: number
   readonly realShell?: string
 }
 
-const allowed = new Set(["binary", "stateDir", "probeTimeoutMs", "requestTtlMs", "realShell"])
+const allowed = new Set(["binary", "stateDir", "cacheDir", "probeTimeoutMs", "requestTtlMs", "realShell"])
 
 function boundedInteger(value: unknown, name: string, minimum: number, maximum: number): number {
   if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
@@ -36,6 +37,10 @@ export function parseOptions(value: unknown): PluginOptions {
     throw new Error("seatbelt-extender: option stateDir is required and must be an absolute path")
   }
 
+  if (input.cacheDir !== undefined && typeof input.cacheDir !== "string") {
+    throw new Error("seatbelt-extender: option cacheDir must be an absolute path string")
+  }
+  const cacheDir = input.cacheDir === undefined ? undefined : assertRequestPath(input.cacheDir, "option cacheDir")
   if (input.realShell !== undefined && typeof input.realShell !== "string") {
     throw new Error("seatbelt-extender: option realShell must be an absolute path string")
   }
@@ -43,6 +48,7 @@ export function parseOptions(value: unknown): PluginOptions {
   return {
     binary: assertRequestPath(input.binary, "option binary"),
     stateDir: assertRequestPath(input.stateDir, "option stateDir"),
+    ...(cacheDir === undefined ? {} : { cacheDir }),
     probeTimeoutMs: boundedInteger(input.probeTimeoutMs ?? 10_000, "probeTimeoutMs", 1, 60_000),
     requestTtlMs: boundedInteger(
       input.requestTtlMs ?? 3_600_000,
