@@ -5,7 +5,7 @@ import { addNetworkTools } from "./network-tools.js"
 import { addUnsandboxedTool } from "./unsandboxed-tools.js"
 
 export default Plugin.define({
-  id: "seatbelt-extender.shell-spike",
+  id: "seatbelt-extender",
   async setup(ctx) {
     const location = ctx.location
     const rawOptions = { ...ctx.options }
