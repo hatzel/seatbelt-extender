@@ -16,20 +16,24 @@ test("approved worktree grant changes later shell requests and partitions networ
 
   const response = await hooks.callTool("request_network_access", {
     lifetime: { type: "ttl", seconds: 900 },
+    reason: "install npm dependencies",
   })
   const body = output(response)
   assert.equal(body.scope, "project-worktree")
   assert.equal(body.network, "allow-unrestricted")
+  assert.equal(body.duration, "15m (900s)")
+  assert.equal(body.reason, "install npm dependencies")
   assert.equal(typeof body.grantID, "string")
   assert.equal(hooks.permissionAssertions.length, 1)
   const assertion = hooks.permissionAssertions[0]
   assert.equal(assertion?.action, "seatbelt.network")
   assert.deepEqual(assertion?.resources, ["temporary"])
   assert.deepEqual(assertion?.save, ["temporary"])
-  assert.equal(
-    (assertion?.metadata as Record<string, unknown> | undefined)?.lifetimeSeconds,
-    900,
-  )
+  const metadata = assertion?.metadata as Record<string, unknown> | undefined
+  assert.equal(metadata?.lifetimeSeconds, 900)
+  assert.equal(metadata?.duration, "15m (900s)")
+  assert.equal(metadata?.reason, "install npm dependencies")
+  assert.equal(metadata?.summary, "Allow unrestricted shell networking (15m (900s)): install npm dependencies")
 
   const allowed = hooks.event("printf after-grant")
   await hooks.invoke(allowed)
@@ -60,13 +64,22 @@ test("permanent approval uses a distinct saved resource and status reports all w
   const fake = await fixture(t, "network-permanent")
   const hooks = await harness(fake)
   const permanent = output(
-    await hooks.callTool("request_network_access", { lifetime: { type: "forever" } }),
+    await hooks.callTool("request_network_access", {
+      lifetime: { type: "forever" },
+      reason: "long-running API integration work",
+    }),
   )
   assert.equal(permanent.expiresAt, null)
+  assert.equal(permanent.duration, "indefinite")
+  assert.equal(permanent.reason, "long-running API integration work")
   assert.deepEqual(hooks.permissionAssertions[0]?.resources, ["permanent"])
   assert.deepEqual(hooks.permissionAssertions[0]?.save, ["permanent"])
 
-  await hooks.callTool("request_network_access", { lifetime: { type: "ttl", seconds: 60 } }, { sessionID: "ses-other" })
+  await hooks.callTool(
+    "request_network_access",
+    { lifetime: { type: "ttl", seconds: 60 }, reason: "fetch crate metadata" },
+    { sessionID: "ses-other" },
+  )
   const status = output(await hooks.callTool("network_access_status", {}))
   const grants = status.grants as { sessionID: string; active: boolean }[]
   assert.equal(grants.length, 2)
@@ -80,7 +93,7 @@ test("permission rejection and invalid lifetimes never create a grant", async (t
   const hooks = await harness(fake)
   hooks.controls.permissionError = new Error("synthetic user rejection")
   await assert.rejects(
-    hooks.callTool("request_network_access", { lifetime: { type: "forever" } }),
+    hooks.callTool("request_network_access", { lifetime: { type: "forever" }, reason: "rejected test" }),
     /synthetic user rejection/,
   )
   const event = hooks.event("printf still-denied")
@@ -91,10 +104,12 @@ test("permission rejection and invalid lifetimes never create a grant", async (t
   delete hooks.controls.permissionError
   for (const input of [
     {},
-    { lifetime: { type: "forever", extra: true } },
-    { lifetime: { type: "ttl", seconds: 59 } },
-    { lifetime: { type: "ttl", seconds: 604_801 } },
-    { lifetime: { type: "ttl", seconds: 1.5 } },
+    { lifetime: { type: "forever" } },
+    { lifetime: { type: "forever" }, reason: "   " },
+    { lifetime: { type: "forever", extra: true }, reason: "bad" },
+    { lifetime: { type: "ttl", seconds: 59 }, reason: "too short" },
+    { lifetime: { type: "ttl", seconds: 604_801 }, reason: "too long" },
+    { lifetime: { type: "ttl", seconds: 1.5 }, reason: "not int" },
   ]) {
     await assert.rejects(hooks.callTool("request_network_access", input), /seatbelt-extender/)
   }

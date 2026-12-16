@@ -2,10 +2,17 @@ import type { Context as PluginContext } from "@opencode/plugin/promise/plugin"
 import type { NetworkGrant, NetworkGrantSource, NetworkGrantStatus, NetworkLifetime } from "./network-grants.js"
 
 export interface NetworkToolRuntime {
-  requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource): Promise<NetworkGrant>
+  requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource, reason?: string): Promise<NetworkGrant>
   networkAccessStatus(): Promise<readonly NetworkGrantStatus[]>
   revokeNetworkAccess(grantID: string): Promise<NetworkGrant>
 }
+
+interface ParsedNetworkRequest {
+  readonly lifetime: NetworkLifetime
+  readonly reason: string
+}
+
+const MAX_REASON_LENGTH = 500
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -15,12 +22,32 @@ function onlyFields(value: Record<string, unknown>, allowed: readonly string[]):
   return Object.keys(value).every((key) => allowed.includes(key))
 }
 
-function parseLifetime(value: unknown): NetworkLifetime {
-  if (!isRecord(value) || !onlyFields(value, ["lifetime"]) || !isRecord(value.lifetime)) {
-    throw new Error("seatbelt-extender: request_network_access requires one lifetime object")
+function formatDuration(lifetime: NetworkLifetime): string {
+  if (lifetime.type === "forever") return "indefinite"
+  const s = lifetime.seconds
+  if (s % 86_400 === 0) return `${s / 86_400}d (${s}s)`
+  if (s % 3_600 === 0) return `${s / 3_600}h (${s}s)`
+  if (s % 60 === 0) return `${s / 60}m (${s}s)`
+  return `${s}s`
+}
+
+function parseNetworkRequest(value: unknown): ParsedNetworkRequest {
+  if (!isRecord(value) || !onlyFields(value, ["lifetime", "reason"]) || !isRecord(value.lifetime)) {
+    throw new Error("seatbelt-extender: request_network_access requires lifetime and reason")
+  }
+  if (
+    typeof value.reason !== "string" ||
+    value.reason.trim().length === 0 ||
+    value.reason.length > MAX_REASON_LENGTH
+  ) {
+    throw new Error(
+      `seatbelt-extender: request_network_access requires a non-empty reason up to ${MAX_REASON_LENGTH} characters`,
+    )
   }
   const lifetime = value.lifetime
-  if (lifetime.type === "forever" && onlyFields(lifetime, ["type"])) return { type: "forever" }
+  if (lifetime.type === "forever" && onlyFields(lifetime, ["type"])) {
+    return { lifetime: { type: "forever" }, reason: value.reason.trim() }
+  }
   if (lifetime.type !== "ttl" || !onlyFields(lifetime, ["type", "seconds"])) {
     throw new Error("seatbelt-extender: lifetime must be {type:\"ttl\",seconds} or {type:\"forever\"}")
   }
@@ -31,7 +58,7 @@ function parseLifetime(value: unknown): NetworkLifetime {
   ) {
     throw new Error("seatbelt-extender: network TTL seconds must be an integer between 60 and 604800")
   }
-  return { type: "ttl", seconds: lifetime.seconds as number }
+  return { lifetime: { type: "ttl", seconds: lifetime.seconds as number }, reason: value.reason.trim() }
 }
 
 function parseGrantID(value: unknown): string {
@@ -63,9 +90,17 @@ const lifetimeSchema = {
           additionalProperties: false,
         },
       ],
+      description: "Grant duration. Prefer the shortest bounded \"ttl\" that meets your needs over \"forever\".",
+    },
+    reason: {
+      type: "string",
+      minLength: 1,
+      maxLength: MAX_REASON_LENGTH,
+      description:
+        "Clear explanation of why network access is needed (e.g., which package registry, API, or host operation requires it). Shown directly to the user in the approval prompt.",
     },
   },
-  required: ["lifetime"],
+  required: ["lifetime", "reason"],
   additionalProperties: false,
 } as const
 
@@ -79,12 +114,13 @@ export function addNetworkTools(
   editor.add({
     name: "request_network_access",
     description:
-      "Request unrestricted networking for new shell commands in this project worktree, for a bounded TTL or indefinitely. Commands already authorized keep their profile until they exit.",
+      "Request unrestricted networking for new shell commands in this project worktree, for a bounded TTL or indefinitely. Always request the least privilege that meets your requirements: prefer the shortest bounded \"ttl\" needed over \"forever\", and provide a clear reason explaining what needs network access. Commands already authorized keep their profile until they exit.",
     input: lifetimeSchema,
     options: { namespace: "seatbelt", codemode: true },
     execute: async (input, context) => {
-      const lifetime = parseLifetime(input)
+      const { lifetime, reason } = parseNetworkRequest(input)
       const resource = lifetime.type === "ttl" ? "temporary" : "permanent"
+      const duration = formatDuration(lifetime)
       await ctx.permission.assert({
         sessionID: context.sessionID,
         agent: context.agent,
@@ -93,22 +129,31 @@ export function addNetworkTools(
         resources: [resource],
         save: [resource],
         metadata: {
+          summary: `Allow unrestricted shell networking (${duration}): ${reason}`,
+          reason,
+          duration,
           scope: "project-worktree",
           ...(lifetime.type === "ttl" ? { lifetimeSeconds: lifetime.seconds } : { lifetime: "indefinite" }),
           semantics: "new-shell-admission-only-running-processes-keep-existing-profile",
         },
       })
       const runtime = await initialize()
-      const grant = await runtime.requestNetworkAccess(lifetime, {
-        sessionID: context.sessionID,
-        agentID: context.agent,
-        messageID: context.messageID,
-        toolCallID: context.id,
-      })
+      const grant = await runtime.requestNetworkAccess(
+        lifetime,
+        {
+          sessionID: context.sessionID,
+          agentID: context.agent,
+          messageID: context.messageID,
+          toolCallID: context.id,
+        },
+        reason,
+      )
       return result({
         grantID: grant.id,
         scope: "project-worktree",
         network: "allow-unrestricted",
+        duration,
+        reason: grant.reason,
         issuedAt: grant.issuedAt,
         expiresAt: grant.expiresAt,
         note: "Applies only to newly authorized shell commands; running processes keep their existing profiles.",

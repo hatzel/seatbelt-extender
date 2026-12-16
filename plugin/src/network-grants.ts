@@ -24,6 +24,7 @@ export interface NetworkGrant {
   readonly agentID?: string
   readonly messageID?: string
   readonly toolCallID?: string
+  readonly reason?: string
   readonly issuedAt: string
   readonly expiresAt: string | null
   readonly revokedAt?: string
@@ -40,6 +41,7 @@ interface GrantEnvelope {
 
 const STORAGE_KEY = "network-grants/v1"
 const MAX_TTL_SECONDS = 604_800
+const MAX_REASON_LENGTH = 500
 
 function clone<T>(value: T): T {
   return structuredClone(value)
@@ -53,6 +55,14 @@ function validateLifetime(value: NetworkLifetime): void {
   if (value.seconds < 60 || value.seconds > MAX_TTL_SECONDS) {
     throw new Error("seatbelt-extender: network TTL must be between 60 and 604800 seconds")
   }
+}
+
+function validateReason(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > MAX_REASON_LENGTH) {
+    throw new Error(`seatbelt-extender: reason must be a non-empty string up to ${MAX_REASON_LENGTH} characters`)
+  }
+  return value.trim()
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -84,6 +94,7 @@ function validGrant(value: unknown): value is NetworkGrant {
     "agentID",
     "messageID",
     "toolCallID",
+    "reason",
     "issuedAt",
     "expiresAt",
     "revokedAt",
@@ -98,7 +109,7 @@ function validGrant(value: unknown): value is NetworkGrant {
   ) {
     return false
   }
-  for (const key of ["agentID", "messageID", "toolCallID"]) {
+  for (const key of ["agentID", "messageID", "toolCallID", "reason"]) {
     if (value[key] !== undefined && (typeof value[key] !== "string" || value[key].length === 0)) return false
   }
   if (!isIsoTimestamp(value.issuedAt)) return false
@@ -170,9 +181,10 @@ export class NetworkGrantBroker {
     return this.grants.some((grant) => this.matches(grant, now)) ? "allow" : "deny"
   }
 
-  request(lifetime: NetworkLifetime, source: NetworkGrantSource): Promise<NetworkGrant> {
+  request(lifetime: NetworkLifetime, source: NetworkGrantSource, reason?: string): Promise<NetworkGrant> {
     validateLifetime(lifetime)
     this.validateSource(source)
+    const cleanReason = validateReason(reason)
     return this.serialize(async () => {
       this.assertAvailable()
       const issuedMs = this.now()
@@ -188,6 +200,7 @@ export class NetworkGrantBroker {
         ...(source.agentID === undefined ? {} : { agentID: source.agentID }),
         ...(source.messageID === undefined ? {} : { messageID: source.messageID }),
         ...(source.toolCallID === undefined ? {} : { toolCallID: source.toolCallID }),
+        ...(cleanReason === undefined ? {} : { reason: cleanReason }),
         issuedAt,
         expiresAt,
       }

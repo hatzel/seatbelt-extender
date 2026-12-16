@@ -103,8 +103,8 @@ export class ShellContainment {
     )
   }
 
-  requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource) {
-    return this.networkGrants.request(lifetime, source)
+  requestNetworkAccess(lifetime: NetworkLifetime, source: NetworkGrantSource, reason?: string) {
+    return this.networkGrants.request(lifetime, source, reason)
   }
 
   networkAccessStatus() {
