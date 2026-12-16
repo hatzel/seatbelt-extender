@@ -38,6 +38,7 @@ pub struct Request {
     pub extra_write: Vec<Rule>,
     pub deny_read: Vec<Rule>,
     pub deny_write: Vec<Rule>,
+    pub deny_env_files: bool,
     pub grants: Vec<Grant>,
     pub network: Network,
 }
@@ -68,6 +69,7 @@ const KNOWN_KEYS: &[&str] = &[
     "extra_write",
     "deny_read",
     "deny_write",
+    "deny_env_files",
     "grants",
     "network",
 ];
@@ -112,6 +114,11 @@ fn from_value(v: &Value) -> Result<Request, String> {
     let extra_write = rules(obj, "extra_write")?;
     let deny_read = rules(obj, "deny_read")?;
     let deny_write = rules(obj, "deny_write")?;
+    let deny_env_files = match obj.get("deny_env_files") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("\"deny_env_files\" must be a boolean".into()),
+    };
     let grants = grants(obj, "grants")?;
     let network = match obj.get("network") {
         None => Network::Deny,
@@ -137,6 +144,7 @@ fn from_value(v: &Value) -> Result<Request, String> {
         extra_write,
         deny_read,
         deny_write,
+        deny_env_files,
         grants,
         network,
     })
@@ -334,6 +342,7 @@ mod tests {
         assert_eq!(r.project_root, "/ws/proj");
         assert_eq!(r.home_path(), "/ws/proj/.sandbox-home");
         assert_eq!(r.temp_path(), "/ws/proj/.sandbox-tmp");
+        assert!(!r.deny_env_files);
         assert_eq!(r.network, Network::Deny);
     }
 
@@ -346,6 +355,7 @@ mod tests {
                 "extra_write":["/var/log/mytool"],
                 "deny_read":["/Users/u/.ssh",{"path":"/ws/proj/.env","match":"subpath"}],
                 "deny_write":["/ws/proj/.opencode",{"path":"/ws/proj/opencode.json","match":"literal"}],
+                "deny_env_files":true,
                 "grants":[{"path":"/Users/u/zshrc","mode":"read"},{"path":"/tmp/x","mode":"read-write"}],
                 "network":"allow"}"#,
         )
@@ -356,9 +366,14 @@ mod tests {
         assert_eq!(r.deny_read.len(), 2);
         assert_eq!(r.deny_write.len(), 2);
         assert!(r.deny_write[1].literal);
+        assert!(r.deny_env_files);
         assert_eq!(r.grants.len(), 2);
         assert!(r.grants[1].read_write);
         assert_eq!(r.network, Network::Allow);
+
+        let r_false =
+            parse(r#"{"version":1,"project_root":"/ws/proj","deny_env_files":false}"#).unwrap();
+        assert!(!r_false.deny_env_files);
     }
 
     #[test]
@@ -385,6 +400,9 @@ mod tests {
             r#"{"version":1,"project_root":"/w","deny_write":[{"path":"/x","match":"glob"}]}"#
         )
         .is_err());
+        assert!(parse(r#"{"version":1,"project_root":"/w","deny_env_files":"true"}"#).is_err());
+        assert!(parse(r#"{"version":1,"project_root":"/w","deny_env_files":1}"#).is_err());
+        assert!(parse(r#"{"version":1,"project_root":"/w","deny_env_files":null}"#).is_err());
     }
 
     #[test]

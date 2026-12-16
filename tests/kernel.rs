@@ -1690,3 +1690,94 @@ fn denied_writes_inside_project_fail() {
         stdout_s(&out)
     );
 }
+
+/// `deny_env_files: true` blocks `.env` and `.env.*` across root and nested
+/// subdirectories while allowing `.env.example`, non-`.env` files, and explicit
+/// read grants.
+#[test]
+fn deny_env_files_blocks_nested_and_suffixed_env_but_allows_example() {
+    let fx = Fixtures::new("denyenvfiles");
+    let helper = fx.install_helper();
+
+    let root_env = fx.file(&["project", ".env"], "SECRET=root\n");
+    let root_env_local = fx.file(&["project", ".env.local"], "SECRET=local\n");
+    let nested_env = fx.file(&["project", "packages", "app", ".env"], "SECRET=nested\n");
+    let nested_env_prod = fx.file(
+        &["project", "packages", "app", ".env.production"],
+        "SECRET=prod\n",
+    );
+    let root_example = fx.file(&["project", ".env.example"], "KEY=example\n");
+    let nested_example = fx.file(
+        &["project", "packages", "app", ".env.example"],
+        "KEY=nested-example\n",
+    );
+    let env_txt = fx.file(&["project", "env.txt"], "not an env file\n");
+    let my_env_txt = fx.file(&["project", "my.env.txt"], "also not an env file\n");
+
+    let req = fx.root.join("req-deny-env.json");
+    let body = format!(
+        r#"{{"version":1,
+  "project_root":{},
+  "deny_env_files":true,
+  "network":"deny"}}"#,
+        jstr(&fx.project.to_string_lossy()),
+    );
+    std::fs::write(&req, body).unwrap();
+
+    for denied in [&root_env, &root_env_local, &nested_env, &nested_env_prod] {
+        let out = child_op(&req, &helper, "fs-read", denied);
+        assert_eq!(
+            code(&out),
+            10,
+            "expected EPERM reading {:?}; got exit {} stdout={} stderr={}",
+            denied,
+            code(&out),
+            stdout_s(&out),
+            stderr_s(&out)
+        );
+    }
+
+    for allowed in [&root_example, &nested_example, &env_txt, &my_env_txt] {
+        let out = child_op(&req, &helper, "fs-read", allowed);
+        assert_eq!(
+            code(&out),
+            0,
+            "expected read to succeed for {:?}; got exit {} stdout={} stderr={}",
+            allowed,
+            code(&out),
+            stdout_s(&out),
+            stderr_s(&out)
+        );
+    }
+
+    // An explicit read grant on `.env.local` overrides `deny_env_files`.
+    let grant_req = fx.root.join("req-deny-env-grant.json");
+    let grant_body = format!(
+        r#"{{"version":1,
+  "project_root":{},
+  "deny_env_files":true,
+  "grants":[{{"path":{},"mode":"read"}}],
+  "network":"deny"}}"#,
+        jstr(&fx.project.to_string_lossy()),
+        jstr(&root_env_local.to_string_lossy()),
+    );
+    std::fs::write(&grant_req, grant_body).unwrap();
+
+    let out = child_op(&grant_req, &helper, "fs-read", &root_env_local);
+    assert_eq!(
+        code(&out),
+        0,
+        "expected explicit read grant to override deny_env_files: stdout={} stderr={}",
+        stdout_s(&out),
+        stderr_s(&out)
+    );
+    // Un-granted `.env` remains denied.
+    let out = child_op(&grant_req, &helper, "fs-read", &root_env);
+    assert_eq!(
+        code(&out),
+        10,
+        "expected un-granted .env to remain denied: stdout={} stderr={}",
+        stdout_s(&out),
+        stderr_s(&out)
+    );
+}

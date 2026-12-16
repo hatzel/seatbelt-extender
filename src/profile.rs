@@ -180,6 +180,17 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
     for r in &req.deny_read {
         push_rule(&mut deny_sub, &mut deny_lit, r);
     }
+    let mut env_roots: Vec<String> = Vec::new();
+    if req.deny_env_files {
+        env_roots.push(req.project_root.clone());
+        if let Some(w) = &req.workdir {
+            if w != &req.project_root {
+                env_roots.push(w.clone());
+            }
+        }
+        env_roots.sort();
+        env_roots.dedup();
+    }
 
     // --- deny-write (protected project files such as opencode config) -------
     let mut deny_write_sub: Vec<String> = Vec::new();
@@ -305,9 +316,22 @@ pub fn compose_opts(req: &Request, enforcing: bool) -> String {
     }
     out.push('\n');
 
-    if !deny_sub.is_empty() || !deny_lit.is_empty() {
+    if !deny_sub.is_empty() || !deny_lit.is_empty() || !env_roots.is_empty() {
         out.push_str("; --- explicit deny-read (after broad allows so these win) ----------\n");
-        out.push_str(&deny_file_read(&deny_sub, &deny_lit));
+        for root in &env_roots {
+            let re_root = regex_esc(root);
+            out.push_str(&format!(
+                "(deny file-read* (regex #\"^{}/(.*/)?\\.env(\\..+)?$\"))\n",
+                re_root
+            ));
+            out.push_str(&format!(
+                "(allow file-read* (regex #\"^{}/(.*/)?\\.env\\.example$\"))\n",
+                re_root
+            ));
+        }
+        if !deny_sub.is_empty() || !deny_lit.is_empty() {
+            out.push_str(&deny_file_read(&deny_sub, &deny_lit));
+        }
         out.push('\n');
     }
 
@@ -418,6 +442,32 @@ pub fn esc(s: &str) -> String {
             '\r' => out.push_str("\\r"),
             c if (c as u32) < 0x20 || c as u32 == 0x7F => {
                 out.push_str(&format!("\\x{:02x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escape a path for use inside a Seatbelt `#"..."` POSIX ERE regex literal.
+///
+/// Verified empirically on this macOS host with `sandbox-exec`: SBPL `#"..."`
+/// is a raw regex literal (the Scheme lexer does NOT unescape `\\` and
+/// terminates the literal at the first `"` even when preceded by `\`).
+/// Therefore POSIX ERE metacharacters are escaped with a single `\`, while `"`
+/// and control characters use `\xNN` hex escapes so they cannot break out of
+/// the literal.
+pub fn regex_esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '\\' | '|' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '"' => out.push_str("\\x22"),
+            c if (c as u32) < 0x20 || c as u32 == 0x7F => {
+                out.push_str(&format!("\\x{:02x}", c as u32));
             }
             c => out.push(c),
         }
@@ -576,5 +626,75 @@ mod tests {
         // nothing derived from the environment leaks into the profile text
         let text = compose_opts(&req(MINIMAL), true);
         assert!(!text.contains(&std::env::var("HOME").unwrap_or_default()));
+    }
+
+    #[test]
+    fn deny_env_files_ordering_and_grants() {
+        // Disabled by default: no .env regex rules emitted.
+        let default_text = compose_opts(&req(MINIMAL), true);
+        assert!(!default_text.contains(r#"\.env"#));
+
+        let text = compose_opts(
+            &req(
+                r#"{"version":1,"project_root":"/ws/proj","deny_env_files":true,"grants":[{"path":"/ws/proj/.env.local","mode":"read"}]}"#,
+            ),
+            true,
+        );
+        let broad_read = text.find("; --- readable paths").unwrap();
+        let env_deny = text
+            .find(r#"(deny file-read* (regex #"^/ws/proj/(.*/)?\.env(\..+)?$"))"#)
+            .unwrap();
+        let env_example_allow = text
+            .find(r#"(allow file-read* (regex #"^/ws/proj/(.*/)?\.env\.example$"))"#)
+            .unwrap();
+        let grants_header = text.find("grants: emitted last").unwrap();
+        let grant_read = text.rfind("(allow file-read*").unwrap();
+
+        assert!(broad_read < env_deny);
+        assert!(env_deny < env_example_allow);
+        assert!(env_example_allow < grants_header);
+        assert!(grants_header < grant_read);
+    }
+
+    #[test]
+    fn deny_env_files_includes_distinct_workdir_and_escapes_regex_meta() {
+        let text = compose_opts(
+            &req(
+                r#"{"version":1,"project_root":"/ws/my.proj+v1(a)","workdir":"/ws/work[2]","deny_env_files":true}"#,
+            ),
+            true,
+        );
+        assert!(text.contains(
+            r#"(deny file-read* (regex #"^/ws/my\.proj\+v1\(a\)/(.*/)?\.env(\..+)?$"))"#
+        ));
+        assert!(text.contains(
+            r#"(allow file-read* (regex #"^/ws/my\.proj\+v1\(a\)/(.*/)?\.env\.example$"))"#
+        ));
+        assert!(text.contains(r#"(deny file-read* (regex #"^/ws/work\[2\]/(.*/)?\.env(\..+)?$"))"#));
+        assert!(
+            text.contains(r#"(allow file-read* (regex #"^/ws/work\[2\]/(.*/)?\.env\.example$"))"#)
+        );
+
+        // Identical workdir does not duplicate regex rules.
+        let same = compose_opts(
+            &req(
+                r#"{"version":1,"project_root":"/ws/proj","workdir":"/ws/proj","deny_env_files":true}"#,
+            ),
+            true,
+        );
+        assert_eq!(
+            same.matches(r#"(deny file-read* (regex #"^/ws/proj/(.*/)?\.env(\..+)?$"))"#)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn regex_escaping_handles_metachars_and_quotes() {
+        assert_eq!(
+            regex_esc(r#"/a.b+c*d?e^f$g(h)[i]{j}|k\l"m"#),
+            r#"/a\.b\+c\*d\?e\^f\$g\(h\)\[i\]\{j\}\|k\\l\x22m"#
+        );
+        assert_eq!(regex_esc("/a\nb\tc"), r#"/a\x0ab\x09c"#);
     }
 }

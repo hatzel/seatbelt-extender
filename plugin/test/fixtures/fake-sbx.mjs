@@ -70,6 +70,7 @@ function loadRequest(requestPath) {
     "extra_write",
     "deny_read",
     "deny_write",
+    "deny_env_files",
     "grants",
     "network",
   ])
@@ -85,6 +86,9 @@ function loadRequest(requestPath) {
   }
   for (const key of ["extra_read", "extra_write", "deny_read", "deny_write"]) {
     if (!Array.isArray(request[key]) || !request[key].every(validRule)) fail(`${key} contains an invalid rule`)
+  }
+  if (request.deny_env_files !== undefined && typeof request.deny_env_files !== "boolean") {
+    fail("deny_env_files must be a boolean")
   }
   if (
     !Array.isArray(request.grants) ||
