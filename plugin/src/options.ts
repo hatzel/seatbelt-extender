@@ -7,9 +7,18 @@ export interface PluginOptions {
   readonly probeTimeoutMs: number
   readonly requestTtlMs: number
   readonly realShell?: string
+  readonly allowUnsandboxedTool: boolean
 }
 
-const allowed = new Set(["binary", "stateDir", "cacheDir", "probeTimeoutMs", "requestTtlMs", "realShell"])
+const allowed = new Set([
+  "binary",
+  "stateDir",
+  "cacheDir",
+  "probeTimeoutMs",
+  "requestTtlMs",
+  "realShell",
+  "allowUnsandboxedTool",
+])
 
 function boundedInteger(value: unknown, name: string, minimum: number, maximum: number): number {
   if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
@@ -44,6 +53,9 @@ export function parseOptions(value: unknown): PluginOptions {
   if (input.realShell !== undefined && typeof input.realShell !== "string") {
     throw new Error("seatbelt-extender: option realShell must be an absolute path string")
   }
+  if (input.allowUnsandboxedTool !== undefined && typeof input.allowUnsandboxedTool !== "boolean") {
+    throw new Error("seatbelt-extender: option allowUnsandboxedTool must be a boolean")
+  }
   const realShell = input.realShell === undefined ? undefined : assertRequestPath(input.realShell, "option realShell")
   return {
     binary: assertRequestPath(input.binary, "option binary"),
@@ -57,5 +69,6 @@ export function parseOptions(value: unknown): PluginOptions {
       86_400_000,
     ),
     ...(realShell === undefined ? {} : { realShell }),
+    allowUnsandboxedTool: input.allowUnsandboxedTool ?? false,
   }
 }

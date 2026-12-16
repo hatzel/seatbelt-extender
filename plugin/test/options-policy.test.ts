@@ -12,8 +12,10 @@ test("options are absolute, explicit, bounded, and reject unknown fields", () =>
     stateDir: "/trusted/state",
     probeTimeoutMs: 10_000,
     requestTtlMs: 3_600_000,
+    allowUnsandboxedTool: false,
   })
   assert.equal(parseOptions({ ...valid, realShell: "/bin/sh" }).realShell, "/bin/sh")
+  assert.equal(parseOptions({ ...valid, allowUnsandboxedTool: true }).allowUnsandboxedTool, true)
   for (const value of [
     null,
     [],
@@ -26,6 +28,7 @@ test("options are absolute, explicit, bounded, and reject unknown fields", () =>
     { ...valid, realShell: 42 },
     { ...valid, realShell: "relative/sh" },
     { ...valid, realShell: "/bin/../sh" },
+    { ...valid, allowUnsandboxedTool: "yes" },
     { ...valid, probeTimeoutMs: 0 },
     { ...valid, probeTimeoutMs: 1.5 },
     { ...valid, probeTimeoutMs: 60_001 },

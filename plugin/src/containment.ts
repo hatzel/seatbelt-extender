@@ -137,6 +137,18 @@ export class ShellContainment {
     return this.filesystemGrants.revoke(grantID)
   }
 
+  async unsandboxedExecutionConfig(requestedCwd?: string): Promise<{ readonly shell: string; readonly cwd: string }> {
+    if (!this.options.allowUnsandboxedTool) {
+      throw new Error("seatbelt-extender: unsandboxed break-glass tool is disabled in plugin options")
+    }
+    const cwd = await commandCwd(requestedCwd ?? this.policy.roots.worktreeRoot, this.policy.roots)
+    const shell = this.mandatoryRealShell ?? (await canonicalExecutable("/bin/sh", "unsandboxed shell"))
+    if (shell === this.helper.binary) {
+      throw new Error("seatbelt-extender: unsandboxed shell must not be the sbx helper")
+    }
+    return { shell, cwd }
+  }
+
   async beforeShell(event: ShellCreateBefore): Promise<void> {
     validateEvent(event)
     const originalShell = event.shell

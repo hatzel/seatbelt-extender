@@ -2,12 +2,14 @@ import { Plugin } from "@opencode/plugin"
 import { ShellContainment } from "./containment.js"
 import { addFilesystemTools } from "./fs-tools.js"
 import { addNetworkTools } from "./network-tools.js"
+import { addUnsandboxedTool } from "./unsandboxed-tools.js"
 
 export default Plugin.define({
   id: "seatbelt-extender.shell-spike",
   async setup(ctx) {
     const location = ctx.location
     const rawOptions = { ...ctx.options }
+    const allowUnsandboxedTool = rawOptions.allowUnsandboxedTool === true
     let active: ShellContainment | undefined
     let initializing: Promise<ShellContainment> | undefined
 
@@ -30,9 +32,12 @@ export default Plugin.define({
       await containment.beforeShell(event)
     })
     const tools = await ctx.tool.transform((editor) => {
-      editor.namespace({ name: "seatbelt", description: "Worktree-scoped Seatbelt network and filesystem grants" })
+      editor.namespace({ name: "seatbelt", description: "Worktree-scoped Seatbelt grants and break-glass controls" })
       addNetworkTools(editor, ctx, initialize)
       addFilesystemTools(editor, ctx, initialize)
+      if (allowUnsandboxedTool) {
+        addUnsandboxedTool(editor, ctx, initialize)
+      }
     })
 
     return async () => {

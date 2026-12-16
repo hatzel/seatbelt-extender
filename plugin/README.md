@@ -195,6 +195,24 @@ with action `seatbelt.filesystem` and resource
 managed configuration (see `examples/managed-opencode.jsonc`). Records persist
 per-worktree in `ctx.storage` and fail closed on corruption.
 
+## Optional break-glass unsandboxed tool
+
+Set `"allowUnsandboxedTool": true` in plugin options to expose
+`seatbelt_run_unsandboxed({ command, reason, cwd?, timeoutMs? })`. It is
+disabled by default.
+
+- Runs a single command outside Seatbelt via `realShell` (or `/bin/sh`) without
+  weakening the mandatory `sbx` hook on the normal `shell` tool.
+- Every call requires a `reason`, restricts `cwd` to the canonical
+  project/worktree, caps stdout/stderr at 64 KiB each, and asserts
+  `seatbelt.unsandboxed` with `save: []` so "Allow always" cannot turn it into
+  a permanent unsandboxed shell.
+- Keep `{ "action": "seatbelt.unsandboxed", "resource": "*", "effect": "ask" }`
+  (or `"deny"`) in managed configuration.
+- Tool descriptions instruct agents to reserve this strictly for host-level
+  operations that cannot work under Seatbelt (e.g., Keychain/SSH-agent signing,
+  Docker sockets, host daemons) rather than normal dev commands or repo scripts.
+
 ### Architectural containment limit
 
 Once registered, the hook is fail closed: throwing must abort shell creation (the
