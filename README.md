@@ -61,6 +61,10 @@ The [OpenCode plugin guide](plugin/README.md) has the complete coverage details.
 
 ### Recommended: managed installation
 
+Coding agents should start with the [single-page agent setup checklist](AGENTS.md).
+It covers prerequisites, exact install paths, existing-config handling, reloads,
+and verification in one place.
+
 Run these commands from an ordinary macOS Terminal, **not from an agent's
 sandboxed shell**:
 

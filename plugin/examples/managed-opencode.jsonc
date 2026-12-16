@@ -1,14 +1,20 @@
-// EXAMPLE ONLY — thin managed security floor for OpenCode on macOS.
-// macOS managed config: /Library/Application Support/opencode/opencode.jsonc
+// EXAMPLE ONLY — managed security floor and trusted agent guide for OpenCode
+// on macOS. Managed config: /Library/Application Support/opencode/opencode.jsonc
 //
 // Why this file exists: in OpenCode's merge order, project configs
 // (<repo>/opencode.json) override user config (~/.config/opencode/), whereas
-// managed config overrides project configs. Keep ONLY non-overridable
-// security invariants here; put workflow permissions, MCP/skill/plugin
-// policies, models, and personal preferences in ~/.config/opencode/opencode.jsonc
-// (see user-opencode.jsonc).
+// managed config overrides project configs. Keep ONLY non-overridable security
+// invariants and their trusted operational guide here; put workflow
+// permissions, MCP/skill/plugin policies, models, and personal preferences in
+// ~/.config/opencode/opencode.jsonc (see user-opencode.jsonc).
 {
   "$schema": "https://opencode.ai/config.json",
+
+  // Give agents the installed guide automatically. The installers replace this
+  // absolute plugin path along with the registration path below.
+  "instructions": [
+    "/absolute/path/to/seatbelt-extender/plugin/README.md"
+  ],
 
   // Mandatory Seatbelt shell: project configs cannot switch back to /bin/sh.
   // The plugin supplies the per-spawn request and execs realShell underneath.

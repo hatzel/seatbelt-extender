@@ -86,7 +86,8 @@ to run the real shell. With no `realShell` option, previous plugin-selected
 shell behavior is preserved.
 
 `examples/managed-opencode.jsonc` provides a thin **managed security floor**
-for `/Library/Application Support/opencode/opencode.jsonc`: mandatory `sbx`
+for `/Library/Application Support/opencode/opencode.jsonc` and uses OpenCode's
+`instructions` setting to load this installed guide for agents: mandatory `sbx`
 shell, plugin registration, hard `external_directory` deny, `edit` denies on
 repo-level `opencode.json(c)` and `.opencode/*`, defense-in-depth `ask` rules
 for absolute and sensitive paths (with `.env.example` allowed), and `ask`
