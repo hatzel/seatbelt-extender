@@ -21,19 +21,19 @@ test("approved worktree grant changes later shell requests and partitions networ
   const body = output(response)
   assert.equal(body.scope, "project-worktree")
   assert.equal(body.network, "allow-unrestricted")
-  assert.equal(body.duration, "15m (900s)")
+  assert.equal(body.duration, "15m")
   assert.equal(body.reason, "install npm dependencies")
   assert.equal(typeof body.grantID, "string")
   assert.equal(hooks.permissionAssertions.length, 1)
   const assertion = hooks.permissionAssertions[0]
   assert.equal(assertion?.action, "seatbelt.network")
-  assert.deepEqual(assertion?.resources, ["temporary"])
-  assert.deepEqual(assertion?.save, ["temporary"])
+  assert.deepEqual(assertion?.resources, ["temporary (15m) — install npm dependencies"])
+  assert.deepEqual(assertion?.save, ["temporary*"])
   const metadata = assertion?.metadata as Record<string, unknown> | undefined
   assert.equal(metadata?.lifetimeSeconds, 900)
-  assert.equal(metadata?.duration, "15m (900s)")
+  assert.equal(metadata?.duration, "15m")
   assert.equal(metadata?.reason, "install npm dependencies")
-  assert.equal(metadata?.summary, "Allow unrestricted shell networking (15m (900s)): install npm dependencies")
+  assert.equal(metadata?.summary, "Allow unrestricted shell networking (15m): install npm dependencies")
 
   const allowed = hooks.event("printf after-grant")
   await hooks.invoke(allowed)
@@ -72,8 +72,8 @@ test("permanent approval uses a distinct saved resource and status reports all w
   assert.equal(permanent.expiresAt, null)
   assert.equal(permanent.duration, "indefinite")
   assert.equal(permanent.reason, "long-running API integration work")
-  assert.deepEqual(hooks.permissionAssertions[0]?.resources, ["permanent"])
-  assert.deepEqual(hooks.permissionAssertions[0]?.save, ["permanent"])
+  assert.deepEqual(hooks.permissionAssertions[0]?.resources, ["permanent — long-running API integration work"])
+  assert.deepEqual(hooks.permissionAssertions[0]?.save, ["permanent*"])
 
   await hooks.callTool(
     "request_network_access",

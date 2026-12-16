@@ -25,9 +25,9 @@ function onlyFields(value: Record<string, unknown>, allowed: readonly string[]):
 function formatDuration(lifetime: NetworkLifetime): string {
   if (lifetime.type === "forever") return "indefinite"
   const s = lifetime.seconds
-  if (s % 86_400 === 0) return `${s / 86_400}d (${s}s)`
-  if (s % 3_600 === 0) return `${s / 3_600}h (${s}s)`
-  if (s % 60 === 0) return `${s / 60}m (${s}s)`
+  if (s % 86_400 === 0) return `${s / 86_400}d`
+  if (s % 3_600 === 0) return `${s / 3_600}h`
+  if (s % 60 === 0) return `${s / 60}m`
   return `${s}s`
 }
 
@@ -119,15 +119,17 @@ export function addNetworkTools(
     options: { namespace: "seatbelt", codemode: true },
     execute: async (input, context) => {
       const { lifetime, reason } = parseNetworkRequest(input)
-      const resource = lifetime.type === "ttl" ? "temporary" : "permanent"
+      const resourceKind = lifetime.type === "ttl" ? "temporary" : "permanent"
       const duration = formatDuration(lifetime)
+      const displayResource =
+        lifetime.type === "ttl" ? `temporary (${duration}) — ${reason}` : `permanent — ${reason}`
       await ctx.permission.assert({
         sessionID: context.sessionID,
         agent: context.agent,
         source: { type: "tool", messageID: context.messageID, id: context.id },
         action: "seatbelt.network",
-        resources: [resource],
-        save: [resource],
+        resources: [displayResource],
+        save: [`${resourceKind}*`],
         metadata: {
           summary: `Allow unrestricted shell networking (${duration}): ${reason}`,
           reason,

@@ -61,7 +61,13 @@ test("filesystem grant tools assert least-privilege permissions, update shell re
   assert.equal(granted.mode, "read")
   assert.equal(hooks.permissionAssertions.length, 1)
   assert.equal(hooks.permissionAssertions[0]?.action, "seatbelt.filesystem")
-  assert.deepEqual(hooks.permissionAssertions[0]?.resources, [`read:temporary:${canonicalOutside}`])
+  assert.deepEqual(hooks.permissionAssertions[0]?.resources, [
+    `read [temporary, 5m] ${canonicalOutside} — inspect single config file`,
+  ])
+  assert.deepEqual(hooks.permissionAssertions[0]?.save, [
+    `read [temporary, *] ${canonicalOutside}`,
+    `read [temporary, *] ${canonicalOutside} — *`,
+  ])
 
   // Subsequent shell command includes the grant and triggers a fresh probe for the new policy fingerprint
   const secondEvent = hooks.event("printf second")

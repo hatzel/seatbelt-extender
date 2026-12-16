@@ -87,6 +87,15 @@ function parseGrantID(value: unknown): string {
   return value.grantID
 }
 
+function formatDuration(lifetime: FilesystemLifetime): string {
+  if (lifetime.type === "forever") return "indefinite"
+  const s = lifetime.seconds
+  if (s % 86_400 === 0) return `${s / 86_400}d`
+  if (s % 3_600 === 0) return `${s / 3_600}h`
+  if (s % 60 === 0) return `${s / 60}m`
+  return `${s}s`
+}
+
 function result(value: unknown): { content: string } {
   return { content: JSON.stringify(value, null, 2) }
 }
@@ -151,18 +160,22 @@ export function addFilesystemTools(
       const runtime = await initialize()
       const canonicalPath = await runtime.resolveFilesystemGrantPath(parsed.path, parsed.mode)
       const lifetimeKind = parsed.lifetime.type === "ttl" ? "temporary" : "permanent"
-      const resource = `${parsed.mode}:${lifetimeKind}:${canonicalPath}`
+      const duration = formatDuration(parsed.lifetime)
+      const baseLabel = `${parsed.mode} [${lifetimeKind}, ${duration}] ${canonicalPath}`
+      const displayResource = parsed.reason === undefined ? baseLabel : `${baseLabel} — ${parsed.reason}`
+      const savePrefix = `${parsed.mode} [${lifetimeKind}, *] ${canonicalPath}`
       await ctx.permission.assert({
         sessionID: context.sessionID,
         agent: context.agent,
         source: { type: "tool", messageID: context.messageID, id: context.id },
         action: "seatbelt.filesystem",
-        resources: [resource],
-        save: [resource],
+        resources: [displayResource],
+        save: [savePrefix, `${savePrefix} — *`],
         metadata: {
           scope: "project-worktree",
           path: canonicalPath,
           mode: parsed.mode,
+          duration,
           ...(parsed.lifetime.type === "ttl"
             ? { lifetimeSeconds: parsed.lifetime.seconds }
             : { lifetime: "indefinite" }),

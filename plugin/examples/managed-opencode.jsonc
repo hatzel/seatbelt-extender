@@ -62,8 +62,7 @@
     { "action": "read", "resource": "*.gnupg/*", "effect": "ask" },
 
     // Gate dynamic shell network, filesystem, and break-glass tools behind native approval prompts.
-    { "action": "seatbelt.network", "resource": "temporary", "effect": "ask" },
-    { "action": "seatbelt.network", "resource": "permanent", "effect": "ask" },
+    { "action": "seatbelt.network", "resource": "*", "effect": "ask" },
     { "action": "seatbelt.filesystem", "resource": "*", "effect": "ask" },
     { "action": "seatbelt.unsandboxed", "resource": "*", "effect": "ask" }
   ]

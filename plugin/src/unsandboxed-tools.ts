@@ -189,7 +189,7 @@ export function addUnsandboxedTool(
         agent: context.agent,
         source: { type: "tool", messageID: context.messageID, id: context.id },
         action: "seatbelt.unsandboxed",
-        resources: [parsed.command],
+        resources: [`${parsed.command} — ${parsed.reason}`],
         // Deliberately empty: "Allow always" must never turn break-glass execution into a permanent unsandboxed shell.
         save: [],
         metadata: {

@@ -49,7 +49,9 @@ test("run_unsandboxed requires one-time approval (save: []), validates cwd, and 
   assert.equal(hooks.permissionAssertions.length, 1)
   assert.equal(hooks.permissionAssertions[0]?.action, "seatbelt.unsandboxed")
   assert.deepEqual(hooks.permissionAssertions[0]?.save, [])
-  assert.deepEqual(hooks.permissionAssertions[0]?.resources, ["printf 'hello-host'; printf 'warn' >&2"])
+  assert.deepEqual(hooks.permissionAssertions[0]?.resources, [
+    "printf 'hello-host'; printf 'warn' >&2 — needs host keychain access",
+  ])
 
   // Outside-project cwd fails BEFORE prompting
   await assert.rejects(
