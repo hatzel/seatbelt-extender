@@ -86,6 +86,17 @@ have managed configuration, review
 [`plugin/examples/managed-opencode.jsonc`](plugin/examples/managed-opencode.jsonc)
 and merge it manually instead.
 
+To rebuild and upgrade an existing `/usr/local/lib/seatbelt-extender/` runtime
+in place without touching `/Library/Application Support/opencode/opencode.jsonc`:
+
+```sh
+./scripts/install-managed-config.sh --upgrade-runtime
+```
+
+After upgrading, run `/reload` in OpenCode (or restart it) and compare
+`./scripts/install-managed-config.sh --dry-run` against your managed config if
+any options changed.
+
 Next, review
 [`plugin/examples/user-opencode.jsonc`](plugin/examples/user-opencode.jsonc) for
 normal workflow permissions and your MCP, skill, and plugin policies. Merge the

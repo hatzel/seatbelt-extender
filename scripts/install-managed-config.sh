@@ -11,7 +11,7 @@ readonly ALTERNATE_CONFIG="$MANAGED_DIR/opencode.json"
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/install-managed-config.sh [--dry-run]
+Usage: ./scripts/install-managed-config.sh [--dry-run | --upgrade-runtime]
 
 Build and install the native helper and TypeScript plugin system-wide:
   /usr/local/lib/seatbelt-extender/sbx
@@ -28,8 +28,10 @@ Run the installer from an ordinary macOS Terminal, not an agent's Seatbelted
 shell: compiler and npm paths may intentionally be unavailable inside a sandbox.
 
 Options:
-  --dry-run  Print the rendered system config without building or installing.
-  -h, --help Show this help.
+  --dry-run          Print the rendered system config without building or installing.
+  --upgrade-runtime  Rebuild and replace the installed sbx binary and plugin without
+                     modifying /Library/Application Support/opencode/opencode.json(c).
+  -h, --help         Show this help.
 
 Optional environment overrides:
   SBX_BINARY       Source native helper (default: <checkout>/target/release/sbx)
@@ -52,18 +54,26 @@ if [[ $# -gt 1 ]]; then
   exit 64
 fi
 
+mode="install"
 case "${1:-}" in
   -h|--help)
     usage
     exit 0
     ;;
-  --dry-run|"")
+  --dry-run)
+    mode="dry-run"
+    ;;
+  --upgrade-runtime)
+    mode="upgrade-runtime"
+    ;;
+  "")
     ;;
   *)
     usage >&2
     exit 64
     ;;
 esac
+readonly mode
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly repo_root
@@ -88,21 +98,33 @@ readonly cache_dir
 readonly real_shell="${SBX_REAL_SHELL:-/bin/sh}"
 readonly stage="$repo_root/target/install-stage.$$"
 readonly rendered="$stage/opencode.jsonc"
+readonly binary_new="$install_root/sbx.new.$$"
+readonly plugin_new="$install_root/plugin.new.$$"
+readonly plugin_old="$install_root/plugin.old.$$"
+staged_root_files=0
 
-trap 'rm -rf "$stage"' EXIT
-
-if [[ ! -f "$example" ]]; then
-  echo "Managed example not found: $example" >&2
-  exit 66
-fi
-if [[ ! -x /usr/bin/python3 ]]; then
-  echo "macOS /usr/bin/python3 is required to render the managed config." >&2
-  exit 69
-fi
+cleanup() {
+  rm -rf "$stage"
+  if [[ "$staged_root_files" -eq 1 ]]; then
+    "${sudo_cmd[@]}" rm -rf "$binary_new" "$plugin_new" || true
+  fi
+}
+trap cleanup EXIT
 
 mkdir -p "$repo_root/target"
 mkdir -m 700 "$stage"
-/usr/bin/python3 - "$example" "$rendered" "$binary" "$plugin_dir" "$state_dir" "$cache_dir" "$real_shell" <<'PY'
+
+if [[ "$mode" != "upgrade-runtime" ]]; then
+  if [[ ! -f "$example" ]]; then
+    echo "Managed example not found: $example" >&2
+    exit 66
+  fi
+  if [[ ! -x /usr/bin/python3 ]]; then
+    echo "macOS /usr/bin/python3 is required to render the managed config." >&2
+    exit 69
+  fi
+
+  /usr/bin/python3 - "$example" "$rendered" "$binary" "$plugin_dir" "$state_dir" "$cache_dir" "$real_shell" <<'PY'
 import os
 from pathlib import Path
 import sys
@@ -126,9 +148,10 @@ Path(output).write_text(text, encoding="utf-8")
 os.chmod(output, 0o600)
 PY
 
-if [[ "${1:-}" == "--dry-run" ]]; then
-  cat "$rendered"
-  exit 0
+  if [[ "$mode" == "dry-run" ]]; then
+    cat "$rendered"
+    exit 0
+  fi
 fi
 
 if ! command -v cargo >/dev/null 2>&1; then
@@ -151,21 +174,32 @@ else
   sudo_cmd=(sudo)
 fi
 
-# Refuse to replace existing configuration or installation content. In
-# particular, do not delete providers, credentials, or unrelated policies.
-if "${sudo_cmd[@]}" test -e "$TARGET_CONFIG" || "${sudo_cmd[@]}" test -e "$ALTERNATE_CONFIG"; then
-  cat >&2 <<EOF
+if [[ "$mode" == "upgrade-runtime" ]]; then
+  if ! "${sudo_cmd[@]}" test -d "$install_root" || { ! "${sudo_cmd[@]}" test -e "$binary" && ! "${sudo_cmd[@]}" test -e "$plugin_dir"; }; then
+    cat >&2 <<EOF
+No existing system installation found at: $install_root
+Run ./scripts/install-managed-config.sh without --upgrade-runtime for a fresh install.
+EOF
+    exit 66
+  fi
+else
+  # Refuse to replace existing configuration or installation content. In
+  # particular, do not delete providers, credentials, or unrelated policies.
+  if "${sudo_cmd[@]}" test -e "$TARGET_CONFIG" || "${sudo_cmd[@]}" test -e "$ALTERNATE_CONFIG"; then
+    cat >&2 <<EOF
 An OpenCode managed config already exists; no managed configuration was changed.
 Merge $example manually instead of overwriting it.
 EOF
-  exit 73
-fi
-if "${sudo_cmd[@]}" test -e "$binary" || "${sudo_cmd[@]}" test -e "$plugin_dir"; then
-  cat >&2 <<EOF
+    exit 73
+  fi
+  if "${sudo_cmd[@]}" test -e "$binary" || "${sudo_cmd[@]}" test -e "$plugin_dir"; then
+    cat >&2 <<EOF
 The system installation already exists: $install_root
-Nothing was overwritten. Update or remove that installation explicitly first.
+Nothing was overwritten. Use --upgrade-runtime to rebuild and replace the
+runtime, or remove that installation explicitly first.
 EOF
-  exit 73
+    exit 73
+  fi
 fi
 
 export CARGO_HOME="${CARGO_HOME:-$repo_root/target/cargo-home}"
@@ -179,7 +213,7 @@ if [[ ! -f "$plugin_source/package.json" ]]; then
   echo "Plugin package.json not found in: $plugin_source" >&2
   exit 66
 fi
-if [[ ! -x "$real_shell" ]]; then
+if [[ "$mode" != "upgrade-runtime" && ! -x "$real_shell" ]]; then
   echo "Configured real shell is not executable: $real_shell" >&2
   exit 65
 fi
@@ -193,6 +227,43 @@ cp -R "$plugin_source/src" "$plugin_source/test" \
   "$plugin_source/scripts" "$plugin_source/examples" "$stage/plugin/"
 npm_config_cache="$repo_root/target/npm-cache" \
   npm --prefix "$stage/plugin" ci --ignore-scripts
+
+if [[ "$mode" == "upgrade-runtime" ]]; then
+  staged_root_files=1
+  "${sudo_cmd[@]}" install -m 0755 -o root -g wheel "$binary_source" "$binary_new"
+  "${sudo_cmd[@]}" install -d -m 0755 "$plugin_new"
+  "${sudo_cmd[@]}" cp -R "$stage/plugin/." "$plugin_new/"
+  "${sudo_cmd[@]}" chown -R root:wheel "$plugin_new"
+  "${sudo_cmd[@]}" chmod -R a=rX,u+w "$plugin_new"
+
+  "${sudo_cmd[@]}" mv -f "$binary_new" "$binary"
+  if "${sudo_cmd[@]}" test -e "$plugin_dir"; then
+    "${sudo_cmd[@]}" mv "$plugin_dir" "$plugin_old"
+    if ! "${sudo_cmd[@]}" mv "$plugin_new" "$plugin_dir"; then
+      "${sudo_cmd[@]}" mv "$plugin_old" "$plugin_dir" || true
+      exit 73
+    fi
+    "${sudo_cmd[@]}" rm -rf "$plugin_old"
+  else
+    "${sudo_cmd[@]}" mv "$plugin_new" "$plugin_dir"
+  fi
+  staged_root_files=0
+
+  cat <<EOF
+Upgraded system runtime files (root-owned):
+  $binary
+  $plugin_dir/
+
+Managed OpenCode configuration was not modified:
+  $TARGET_CONFIG
+
+Run /reload in the OpenCode TUI (or restart OpenCode) to load the upgraded
+plugin. If configuration options changed in this version, compare
+  ./scripts/install-managed-config.sh --dry-run
+against your managed config and merge any needed updates manually.
+EOF
+  exit 0
+fi
 
 case "$state_dir" in
   /*) state_dir_actual="$state_dir" ;;
